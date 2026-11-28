@@ -1,0 +1,54 @@
+import { useEffect } from 'react';
+import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
+import PublicLayout from './components/layout/PublicLayout';
+import RequireAuth from './components/common/RequireAuth';
+import HomePage from './pages/HomePage';
+import LoginPage from './pages/LoginPage';
+import AdminPage from './pages/AdminPage';
+import PostPage from './pages/PostPage';
+import AlbumPage from './pages/AlbumPage';
+import GuestbookPage from './pages/GuestbookPage';
+import AboutPage from './pages/AboutPage';
+import ArchivePage from './pages/ArchivePage';
+import NotFoundPage from './pages/NotFoundPage';
+
+function ScrollToTop() {
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
+
+  return null;
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <ScrollToTop />
+      <Routes>
+        <Route element={<PublicLayout />}>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/about" element={<AboutPage />} />
+          <Route path="/archive" element={<ArchivePage />} />
+          <Route path="/post/:key" element={<PostPage />} />
+          <Route path="/album/:key" element={<AlbumPage />} />
+          <Route path="/guestbook" element={<GuestbookPage />} />
+          <Route path="/access" element={<LoginPage />} />
+          <Route
+            path="/admin"
+            element={
+              <RequireAuth>
+                <AdminPage />
+              </RequireAuth>
+            }
+          />
+          <Route path="*" element={<NotFoundPage />} />
+        </Route>
+      </Routes>
+    </BrowserRouter>
+  );
+}
+
+
+

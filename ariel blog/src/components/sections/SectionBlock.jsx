@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Play } from 'lucide-react';
+import { Play, ChevronDown, ChevronUp } from 'lucide-react';
 import { entryKey } from '../../lib/data';
 import { resolveVideo } from '../../lib/media';
 import BodyBlocks, { firstImage, parseImages } from '../common/BodyBlocks';
 import MediaImage from '../common/MediaImage';
+
+const DEFAULT_LIMIT = 4;
 
 const paragraphs = (text) =>
   (text || '')
@@ -17,6 +19,41 @@ function Empty({ hint }) {
     <div data-component="section-empty">
       <p className="caption">{hint || '这里还空着。'}</p>
     </div>
+  );
+}
+
+/** 超过 limit 条时自动折叠，支持一键展开/收起 */
+function CollapsibleList({ items, limit = DEFAULT_LIMIT, children }) {
+  const [expanded, setExpanded] = useState(false);
+  const total = items.length;
+  const hasMore = total > limit;
+  const visibleItems = expanded || !hasMore ? items : items.slice(0, limit);
+
+  return (
+    <>
+      {children(visibleItems)}
+      {hasMore && (
+        <div className="section-toggle-wrap" style={{ marginTop: 16 }}>
+          <button
+            type="button"
+            className="btn btn-quiet section-toggle-btn"
+            onClick={() => setExpanded((prev) => !prev)}
+          >
+            {expanded ? (
+              <>
+                收起内容
+                <ChevronUp size={15} strokeWidth={1.6} />
+              </>
+            ) : (
+              <>
+                展开全部（共 {total} 篇）
+                <ChevronDown size={15} strokeWidth={1.6} />
+              </>
+            )}
+          </button>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -37,68 +74,122 @@ const GroupHead = ({ name, show }) => {
   return <p className="eyebrow album-group">{name}</p>;
 };
 
+/** 横向滑动轨道：一排横着排，左右滑动看更多，不拉高页面 */
+function ShelfTemplate({ entries }) {
+  if (!entries.length) return <Empty />;
+  return (
+    <div
+      className="shelf-track"
+      data-component="entry-shelf"
+      style={{
+        display: 'flex',
+        flexDirection: 'row',
+        gap: 16,
+        overflowX: 'auto',
+        paddingBottom: 10,
+        scrollSnapType: 'x mandatory'
+      }}
+    >
+      {entries.map((entry) => {
+        const cover = entry.cover_url || firstImage(entry.body);
+        return (
+          <Link
+            key={entry.id}
+            to={`/post/${entryKey(entry)}`}
+            className="card-item shelf-card"
+            style={{
+              flex: '0 0 280px',
+              scrollSnapAlign: 'start'
+            }}
+          >
+            {cover && <MediaImage className="card-cover" src={cover} alt="" />}
+            <span className="meta">{entry.date_label || ' '}</span>
+            <h3 className="card-title">{entry.title || '未命名'}</h3>
+            {(entry.excerpt || entry.body) && (
+              <p className="card-body">{entry.excerpt || paragraphs(entry.body)[0]}</p>
+            )}
+            {entry.tag && <span className="tag">{entry.tag}</span>}
+          </Link>
+        );
+      })}
+    </div>
+  );
+}
+
 function ListTemplate({ entries }) {
   if (!entries.length) return <Empty />;
   return (
-    <div>
-      {entries.map((entry) => (
-        <Link key={entry.id} to={`/post/${entryKey(entry)}`} className="note-row" data-component="entry-row">
-          <span className="meta">{entry.date_label || '　'}</span>
-          <span>
-            {entry.cover_url && <MediaImage className="row-cover" src={entry.cover_url} alt="" />}
-            <span className="note-title">{entry.title || '未命名'}</span>
-            {entry.excerpt && (
-              <span className="note-ex" style={{ display: 'block' }}>
-                {entry.excerpt}
+    <CollapsibleList items={entries} limit={DEFAULT_LIMIT}>
+      {(visibleEntries) => (
+        <div>
+          {visibleEntries.map((entry) => (
+            <Link key={entry.id} to={`/post/${entryKey(entry)}`} className="note-row" data-component="entry-row">
+              <span className="meta">{entry.date_label || ' '}</span>
+              <span>
+                {entry.cover_url && <MediaImage className="row-cover" src={entry.cover_url} alt="" />}
+                <span className="note-title">{entry.title || '未命名'}</span>
+                {entry.excerpt && (
+                  <span className="note-ex" style={{ display: 'block' }}>
+                    {entry.excerpt}
+                  </span>
+                )}
+                {entry.tag && (
+                  <span className="note-foot">
+                    <span className="tag">{entry.tag}</span>
+                  </span>
+                )}
               </span>
-            )}
-            {entry.tag && (
-              <span className="note-foot">
-                <span className="tag">{entry.tag}</span>
-              </span>
-            )}
-          </span>
-        </Link>
-      ))}
-    </div>
+            </Link>
+          ))}
+        </div>
+      )}
+    </CollapsibleList>
   );
 }
 
 function CardsTemplate({ entries }) {
   if (!entries.length) return <Empty />;
   return (
-    <div className="cards-grid" data-component="entry-cards">
-      {entries.map((entry) => (
-        <Link key={entry.id} to={`/post/${entryKey(entry)}`} className="card-item">
-          {entry.cover_url && <MediaImage className="card-cover" src={entry.cover_url} alt="" />}
-          <span className="meta">{entry.date_label || '　'}</span>
-          <h3 className="card-title">{entry.title || '未命名'}</h3>
-          {entry.body && <p className="card-body">{paragraphs(entry.body)[0]}</p>}
-          {entry.tag && <span className="tag">{entry.tag}</span>}
-        </Link>
-      ))}
-    </div>
+    <CollapsibleList items={entries} limit={4}>
+      {(visibleEntries) => (
+        <div className="cards-grid" data-component="entry-cards">
+          {visibleEntries.map((entry) => (
+            <Link key={entry.id} to={`/post/${entryKey(entry)}`} className="card-item">
+              {entry.cover_url && <MediaImage className="card-cover" src={entry.cover_url} alt="" />}
+              <span className="meta">{entry.date_label || ' '}</span>
+              <h3 className="card-title">{entry.title || '未命名'}</h3>
+              {entry.body && <p className="card-body">{paragraphs(entry.body)[0]}</p>}
+              {entry.tag && <span className="tag">{entry.tag}</span>}
+            </Link>
+          ))}
+        </div>
+      )}
+    </CollapsibleList>
   );
 }
 
 function TimelineTemplate({ entries }) {
   if (!entries.length) return <Empty />;
   return (
-    <div className="timeline" data-component="entry-timeline">
-      {entries.map((entry) => (
-        <div className="tl-row" key={entry.id}>
-          <span className="meta">{entry.date_label || '　'}</span>
-          <div className="tl-body">
-            <p className="tl-text">
-              {entry.title && <strong className="tl-title">{entry.title}</strong>}
-              {entry.title && entry.body ? '　' : ''}
-              {entry.body}
-            </p>
-            {entry.tag && <span className="tag tl-tag">{entry.tag}</span>}
-          </div>
+    <CollapsibleList items={entries} limit={DEFAULT_LIMIT}>
+      {(visibleEntries) => (
+        <div className="timeline" data-component="entry-timeline">
+          {visibleEntries.map((entry) => (
+            <div className="tl-row" key={entry.id}>
+              <span className="meta">{entry.date_label || ' '}</span>
+              <div className="tl-body">
+                <p className="tl-text">
+                  {entry.title && <strong className="tl-title">{entry.title}</strong>}
+                  {entry.title && entry.body ? ' ' : ''}
+                  {entry.body}
+                </p>
+                {entry.tag && <span className="tag tl-tag">{entry.tag}</span>}
+              </div>
+            </div>
+          ))}
         </div>
-      ))}
-    </div>
+      )}
+    </CollapsibleList>
   );
 }
 
@@ -249,19 +340,23 @@ function VideoTemplate({ entries }) {
 function QuotesTemplate({ entries }) {
   if (!entries.length) return <Empty />;
   return (
-    <div className="quotes" data-component="entry-quotes">
-      {entries.map((entry) => (
-        <figure className="quote-item" key={entry.id}>
-          <blockquote>{entry.body || entry.title}</blockquote>
-          {(entry.title || entry.tag) && (
-            <figcaption>
-              {entry.title && <span>{entry.title}</span>}
-              {entry.tag && <span className="quote-tag">{entry.tag}</span>}
-            </figcaption>
-          )}
-        </figure>
-      ))}
-    </div>
+    <CollapsibleList items={entries} limit={DEFAULT_LIMIT}>
+      {(visibleEntries) => (
+        <div className="quotes" data-component="entry-quotes">
+          {visibleEntries.map((entry) => (
+            <figure className="quote-item" key={entry.id}>
+              <blockquote>{entry.body || entry.title}</blockquote>
+              {(entry.title || entry.tag) && (
+                <figcaption>
+                  {entry.title && <span>{entry.title}</span>}
+                  {entry.tag && <span className="quote-tag">{entry.tag}</span>}
+                </figcaption>
+              )}
+            </figure>
+          ))}
+        </div>
+      )}
+    </CollapsibleList>
   );
 }
 
@@ -344,20 +439,25 @@ function LinksTemplate({ entries }) {
 function MasonryTemplate({ entries }) {
   if (!entries.length) return <Empty />;
   return (
-    <div className="masonry" data-component="entry-masonry">
-      {entries.map((entry) => (
-        <article className="masonry-item" key={entry.id}>
-          {entry.date_label && <span className="meta">{entry.date_label}</span>}
-          {entry.title && <strong className="masonry-title">{entry.title}</strong>}
-          {entry.body && <p className="masonry-text">{entry.body}</p>}
-          {entry.tag && <span className="tag">{entry.tag}</span>}
-        </article>
-      ))}
-    </div>
+    <CollapsibleList items={entries} limit={6}>
+      {(visibleEntries) => (
+        <div className="masonry" data-component="entry-masonry">
+          {visibleEntries.map((entry) => (
+            <article className="masonry-item" key={entry.id}>
+              {entry.date_label && <span className="meta">{entry.date_label}</span>}
+              {entry.title && <strong className="masonry-title">{entry.title}</strong>}
+              {entry.body && <p className="masonry-text">{entry.body}</p>}
+              {entry.tag && <span className="tag">{entry.tag}</span>}
+            </article>
+          ))}
+        </div>
+      )}
+    </CollapsibleList>
   );
 }
 
 const templates = {
+  shelf: ShelfTemplate,
   list: ListTemplate,
   cards: CardsTemplate,
   timeline: TimelineTemplate,
@@ -372,9 +472,10 @@ const templates = {
 };
 
 export const templateOptions = [
-  { value: 'list', label: '列表 · 日期 + 标题' },
-  { value: 'cards', label: '卡片 · 两列网格' },
-  { value: 'timeline', label: '时间线 · 左侧日期' },
+  { value: 'shelf', label: '横排滑动 · 左右滑看更多' },
+  { value: 'cards', label: '卡片 · 多列网格（默认收起多余）' },
+  { value: 'list', label: '列表 · 日期 + 标题（默认收起多余）' },
+  { value: 'timeline', label: '时间线 · 左侧日期（默认收起多余）' },
   { value: 'prose', label: '长文 · 单栏阅读' },
   { value: 'gallery', label: '相册集 · 图片分组' },
   { value: 'videos', label: '视频集 · 按标签分组' },
@@ -403,6 +504,3 @@ export default function SectionBlock({ section }) {
     </section>
   );
 }
-
-
-

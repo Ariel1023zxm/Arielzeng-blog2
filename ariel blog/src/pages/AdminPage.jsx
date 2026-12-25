@@ -4,6 +4,7 @@ import { fetchAdminSite, seedDefaults } from '../lib/data';
 import SectionsPanel from '../components/admin/SectionsPanel';
 import EntriesPanel from '../components/admin/EntriesPanel';
 import ProfilePanel from '../components/admin/ProfilePanel';
+import AnalyticsPanel from '../components/AnalyticsPanel';
 import { useAuth } from '../context/AuthContext';
 import { useSite } from '../context/SiteContext';
 import { usePageMeta } from '../hooks/usePageMeta';
@@ -11,7 +12,8 @@ import { usePageMeta } from '../hooks/usePageMeta';
 const tabs = [
   { id: 'sections', label: '板块' },
   { id: 'entries', label: '内容' },
-  { id: 'profile', label: '资料' }
+  { id: 'profile', label: '资料' },
+  { id: 'analytics', label: '统计' }
 ];
 
 export default function AdminPage() {
@@ -150,33 +152,4 @@ export default function AdminPage() {
           <button
             key={item.id}
             type="button"
-            role="tab"
-            aria-selected={tab === item.id}
-            className={`tab ${tab === item.id ? 'is-active' : ''}`}
-            onClick={() => setTab(item.id)}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
-
-      <div className="admin-body">
-        {tab === 'sections' && (
-          <SectionsPanel sections={data.sections} userId={user.id} onChange={refresh} onError={setError} />
-        )}
-        {tab === 'entries' && (
-          <EntriesPanel sections={data.sections} userId={user.id} onChange={refresh} onError={setError} />
-        )}
-        {tab === 'profile' && (
-          <ProfilePanel
-            profile={data.profile}
-            socials={data.socials}
-            userId={user.id}
-            onChange={refresh}
-            onError={setError}
-          />
-        )}
-      </div>
-    </div>
-  );
-}
+            role="

@@ -1,6 +1,6 @@
 // src/components/AnalyticsPanel.jsx
 import { useEffect, useState, useMemo } from 'react';
-import { supabase } from '../lib/supabaseClient'; // 按实际路径调整
+import { supabase } from '../lib/supabase';
 
 export default function AnalyticsPanel() {
   const [days, setDays] = useState(30); // 默认看最近 30 天

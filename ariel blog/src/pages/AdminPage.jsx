@@ -152,4 +152,30 @@ export default function AdminPage() {
           <button
             key={item.id}
             type="button"
-            role="
+            role="tab"
+            aria-selected={tab === item.id}
+            className={`tab ${tab === item.id ? 'is-active' : ''}`}
+            onClick={() => setTab(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      <div style={{ marginTop: 24 }}>
+        {tab === 'sections' && (
+          <SectionsPanel sections={data.sections} onSaved={refresh} />
+        )}
+        {tab === 'entries' && (
+          <EntriesPanel sections={data.sections} entries={data.entries} onSaved={refresh} />
+        )}
+        {tab === 'profile' && (
+          <ProfilePanel profile={data.profile} userId={user?.id} onSaved={refresh} />
+        )}
+        {tab === 'analytics' && (
+          <AnalyticsPanel />
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,5 +1,5 @@
-// src/utils/tracker.js
-import { supabase } from '../lib/supabaseClient'; // 按你项目实际的 supabase 实例路径调整
+// src/lib/tracker.js
+import { supabase } from './supabase';
 
 function getOrCreateVisitorId() {
   const key = 'ariel_visitor_id';

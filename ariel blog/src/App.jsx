@@ -11,12 +11,14 @@ import GuestbookPage from './pages/GuestbookPage';
 import AboutPage from './pages/AboutPage';
 import ArchivePage from './pages/ArchivePage';
 import NotFoundPage from './pages/NotFoundPage';
+import { trackPageView } from './lib/tracker';
 
 function ScrollToTop() {
   const { pathname } = useLocation();
 
   useEffect(() => {
     window.scrollTo(0, 0);
+    trackPageView(pathname);
   }, [pathname]);
 
   return null;
@@ -49,6 +51,3 @@ export default function App() {
     </BrowserRouter>
   );
 }
-
-
-

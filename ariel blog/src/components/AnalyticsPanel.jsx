@@ -3,35 +3,53 @@ import { useEffect, useState, useMemo } from 'react';
 import { supabase } from '../lib/supabase';
 
 export default function AnalyticsPanel() {
-  const [days, setDays] = useState(30); // 默认看最近 30 天
+  const [days, setDays] = useState(30);
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
+    let active = true;
+
     async function loadVisits() {
       setLoading(true);
+      setErrorMsg('');
       const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
       const { data, error } = await supabase
         .from('page_visits')
-        .select('*')
+        .select('id, path, referrer, device_type, app_source, visitor_id, created_at')
         .gte('created_at', since)
         .order('created_at', { ascending: false })
         .limit(5000);
 
-      if (!error && data) setRows(data);
+      if (!active) return;
+      if (error) {
+        console.warn('[AnalyticsPanel] loadVisits failed:', error.message);
+        setErrorMsg(`读取访问记录失败：${error.message}`);
+        setRows([]);
+      } else {
+        setRows(data || []);
+      }
       setLoading(false);
     }
+
     loadVisits();
+    return () => {
+      active = false;
+    };
   }, [days]);
 
   const stats = useMemo(() => {
     const pv = rows.length;
-    const uv = new Set(rows.map((r) => r.visitor_id)).size;
+    const uniqueVisitors = new Set(
+      rows.map((r) => (r.visitor_id || '').trim()).filter(Boolean)
+    );
+    const uv = uniqueVisitors.size;
 
     const countBy = (key) => {
       const map = {};
       rows.forEach((r) => {
-        const val = r[key] || 'Unknown';
+        const val = (r[key] || '').trim() || 'Unknown';
         map[val] = (map[val] || 0) + 1;
       });
       return Object.entries(map).sort((a, b) => b[1] - a[1]);
@@ -46,19 +64,18 @@ export default function AnalyticsPanel() {
     };
   }, [rows]);
 
-  // 一键导出 CSV（兼容 Excel 中文不乱码）
   const exportCSV = () => {
     const headers = ['时间', '页面路径', '设备类型', '来源App/浏览器', '来源网址', '匿名访客ID'];
     const csvRows = [
       headers.join(','),
       ...rows.map((r) =>
         [
-          new Date(r.created_at).toLocaleString('zh-CN'),
-          `"${r.path}"`,
-          `"${r.device_type || ''}"`,
-          `"${r.app_source || ''}"`,
-          `"${(r.referrer || '').replace(/"/g, '""')}"`,
-          `"${r.visitor_id}"`,
+          r.created_at ? new Date(r.created_at).toLocaleString('zh-CN') : '',
+          `"${String(r.path || '').replace(/"/g, '""')}"`,
+          `"${String(r.device_type || '').replace(/"/g, '""')}"`,
+          `"${String(r.app_source || '').replace(/"/g, '""')}"`,
+          `"${String(r.referrer || '').replace(/"/g, '""')}"`,
+          `"${String(r.visitor_id || '').replace(/"/g, '""')}"`,
         ].join(',')
       ),
     ];
@@ -77,18 +94,21 @@ export default function AnalyticsPanel() {
         <h3 style={{ margin: 0, color: '#3E3328' }}>访问数据统计（仅站长可见）</h3>
         <div style={{ display: 'flex', gap: 8 }}>
           <button
+            type="button"
             onClick={() => setDays(7)}
             style={{ padding: '6px 12px', borderRadius: 6, border: '1px solid #D8CFC2', background: days === 7 ? '#6B4F35' : '#fff', color: days === 7 ? '#fff' : '#3E3328', cursor: 'pointer' }}
           >
             最近 7 天
           </button>
           <button
+            type="button"
             onClick={() => setDays(30)}
             style={{ padding: '6px 12px', borderRadius: 6, border: '1px solid #D8CFC2', background: days === 30 ? '#6B4F35' : '#fff', color: days === 30 ? '#fff' : '#3E3328', cursor: 'pointer' }}
           >
             最近 30 天
           </button>
           <button
+            type="button"
             onClick={exportCSV}
             disabled={rows.length === 0}
             style={{ padding: '6px 14px', borderRadius: 6, border: 'none', background: '#4A3728', color: '#fff', cursor: rows.length ? 'pointer' : 'not-allowed' }}
@@ -100,6 +120,8 @@ export default function AnalyticsPanel() {
 
       {loading ? (
         <p style={{ color: '#8A7E72', marginTop: 16 }}>加载中...</p>
+      ) : errorMsg ? (
+        <p style={{ color: '#A63A2B', marginTop: 16 }}>{errorMsg}</p>
       ) : (
         <>
           <div style={{ display: 'flex', gap: 24, marginTop: 16, marginBottom: 20 }}>

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { createEntry, deleteEntry, updateEntry } from '../../lib/data';
 import { prepareImage } from '../../lib/image';
+import { supabase } from '../../lib/supabase';
+import { useAuth } from '../../context/AuthContext';
 import MediaImage from '../common/MediaImage';
 
 const emptyForm = {
@@ -18,6 +20,7 @@ const emptyForm = {
 };
 
 export default function EntriesPanel({ sections, userId, onChange, onError }) {
+  const { user } = useAuth();
   const [sectionId, setSectionId] = useState(sections[0] ? sections[0].id : '');
   const [form, setForm] = useState(emptyForm);
   const [editing, setEditing] = useState(null);
@@ -31,6 +34,14 @@ export default function EntriesPanel({ sections, userId, onChange, onError }) {
 
   const current = sections.find((section) => section.id === sectionId);
   const entries = current ? current.entries : [];
+
+  // 双保险获取当前站长 userId，彻底避免 prop 为空
+  const getActiveUserId = async () => {
+    if (userId) return userId;
+    if (user && user.id) return user.id;
+    const { data } = await supabase.auth.getUser();
+    return data && data.user ? data.user.id : null;
+  };
 
   const reset = () => {
     setForm(emptyForm);
@@ -52,10 +63,14 @@ export default function EntriesPanel({ sections, userId, onChange, onError }) {
     setBusy(true);
     setCoverError('');
     try {
+      const uid = await getActiveUserId();
+      if (!uid) {
+        throw new Error('未检测到有效登录会话，请退出重新登录后再发布。');
+      }
       if (editing) {
         await updateEntry(editing, form);
       } else {
-        await createEntry(userId, sectionId, form);
+        await createEntry(uid, sectionId, form);
       }
       reset();
       await onChange();
@@ -88,18 +103,15 @@ export default function EntriesPanel({ sections, userId, onChange, onError }) {
   const uploadCover = async (event) => {
     const file = event.target.files && event.target.files[0];
     if (!file) return;
-    if (!userId) {
-      const msg = '未获取到登录账号（userId 为空），请退出重新登录后再传封面。';
-      setCoverError(msg);
-      onError(msg);
-      event.target.value = '';
-      return;
-    }
     setBusy(true);
     setNotice('');
     setCoverError('');
     try {
-      const { url, mode } = await prepareImage(file, userId, 'cover');
+      const uid = await getActiveUserId();
+      if (!uid) {
+        throw new Error('未获取到有效登录会话（supabase.auth.getUser 也为空），请退出后重新登录。');
+      }
+      const { url, mode } = await prepareImage(file, uid, 'cover');
       setForm((prev) => ({ ...prev, cover_url: url }));
       setNotice(
         mode === 'library'
@@ -120,21 +132,18 @@ export default function EntriesPanel({ sections, userId, onChange, onError }) {
   const insertBodyImage = async (event) => {
     const files = Array.from(event.target.files || []);
     if (!files.length) return;
-    if (!userId) {
-      const msg = '未获取到登录账号（userId 为空），请退出重新登录后再插图。';
-      setCoverError(msg);
-      onError(msg);
-      event.target.value = '';
-      return;
-    }
     setBusy(true);
     setNotice('');
     setCoverError('');
     const lines = [];
     let inline = 0;
     try {
+      const uid = await getActiveUserId();
+      if (!uid) {
+        throw new Error('未获取到有效登录会话，请退出后重新登录。');
+      }
       for (const file of files) {
-        const { url, mode } = await prepareImage(file, userId, 'body');
+        const { url, mode } = await prepareImage(file, uid, 'body');
         if (mode === 'library') inline += 1;
         lines.push(`![](${url})`);
       }

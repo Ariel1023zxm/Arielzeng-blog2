@@ -3,14 +3,15 @@ import { Link } from 'react-router-dom';
 import { ArrowUpRight } from 'lucide-react';
 import SectionBlock from '../components/sections/SectionBlock';
 import FeaturedCarousel from '../components/home/FeaturedCarousel';
+import { useAuth } from '../context/AuthContext';
 import { useSite } from '../context/SiteContext';
 import { usePageMeta } from '../hooks/usePageMeta';
 
 /**
- * 全屏高密度流动水波纹文字背景：
- * 1. 首屏大标题与说明完整呈现，字号大小错落，高密度铺满全屏无空洞
- * 2. 未悬停时：所有文字跟随流动轨道持续缓缓游走
- * 3. 鼠标滑动经过时（无需点击）：光标周围文字瞬间如水波纹般向四周弹开、荡漾，移开后立刻弹性回复归位
+- 全屏高密度流动水波纹文字背景：
+- 1. 首屏大标题与说明完整呈现，字号大小错落，高密度铺满全屏无空洞
+- 2. 未悬停时：所有文字跟随流动轨道持续缓缓游走
+- 3. 鼠标滑动经过时（无需点击）：光标周围文字瞬间如水波纹般向四周弹开、荡漾，移开后立刻弹性回复归位
  */
 function FullscreenRippleRiverBg({ titleText, deckText }) {
   const canvasRef = useRef(null);
@@ -25,7 +26,7 @@ function FullscreenRippleRiverBg({ titleText, deckText }) {
 
     let width = 0;
     let height = 0;
-    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     let rowsData = [];
     let animId = null;
 
@@ -55,7 +56,6 @@ function FullscreenRippleRiverBg({ titleText, deckText }) {
       canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // 紧凑行高，保证整屏高密度铺满，绝不留大块空白
       const rowStep = width < 640 ? 40 : 48;
       const rowCount = Math.ceil(height / rowStep) + 2;
       const sizeOptions = width < 640 ? [16, 22, 28, 34] : [20, 28, 38, 48];
@@ -69,11 +69,12 @@ function FullscreenRippleRiverBg({ titleText, deckText }) {
         const speed = (0.35 + (r % 4) * 0.14) * direction;
         const baseAlpha = 0.065 + (r % 3) * 0.022;
 
-        // 每一行交替排列完整句子，确保看得清句子内容且紧密衔接
-        const phrase = r % 2 === 0 ? `${mainTitle}   ·   ${subDeck}   ·   ` : `${subDeck}   ·   ${mainTitle}   ·   `;
+        const phrase =
+          r % 2 === 0
+            ? `${mainTitle}   ·   ${subDeck}   ·   `
+            : `${subDeck}   ·   ${mainTitle}   ·   `;
         ctx.font = `600 ${fontSize}px "PingFang SC", "Noto Serif SC", "Microsoft YaHei", sans-serif`;
 
-        // 将整行拆成按字符定位的节点，才能实现局部水波纹弹开与回弹
         const chars = Array.from(phrase);
         const charWidths = chars.map((ch) => Math.max(ctx.measureText(ch).width, fontSize * 0.35));
         const unitWidth = charWidths.reduce((a, b) => a + b, 0);
@@ -89,8 +90,8 @@ function FullscreenRippleRiverBg({ titleText, deckText }) {
               char: chars[c],
               anchorX: cursorX + w * 0.5,
               anchorY: y,
-              dx: 0, // 相对流动锚点的弹性偏移 X
-              dy: 0, // 相对流动锚点的弹性偏移 Y
+              dx: 0,
+              dy: 0,
               vx: 0,
               vy: 0,
               rot: 0,
@@ -145,7 +146,7 @@ function FullscreenRippleRiverBg({ titleText, deckText }) {
     window.addEventListener('resize', buildScene);
 
     let time = 0;
-    const rippleRadius = width < 640 ? 120 : 175; // 鼠标滑过时水波纹感应半径
+    const rippleRadius = width < 640 ? 120 : 175;
 
     const render = () => {
       time += 0.025;
@@ -161,7 +162,6 @@ function FullscreenRippleRiverBg({ titleText, deckText }) {
         for (let i = 0; i < row.items.length; i++) {
           const item = row.items[i];
 
-          // 1. 锚点持续横向流动（没人碰的时候，文字自己平滑游走）
           item.anchorX += row.speed;
           if (row.speed > 0 && item.anchorX > width + 180) {
             item.anchorX -= row.totalSpan;
@@ -169,14 +169,12 @@ function FullscreenRippleRiverBg({ titleText, deckText }) {
             item.anchorX += row.totalSpan;
           }
 
-          // 带一点水波起伏感的基础位置
           const waveY = Math.sin(time + item.anchorX * 0.012 + row.phase) * 3.5;
           const curX = item.anchorX + item.dx;
           const curY = item.anchorY + waveY + item.dy;
 
           let energy = 0;
 
-          // 2. 鼠标只要滑动到这里，周围字符瞬间被水波力场弹开（无需点击）
           if (pointer.active) {
             const distX = curX - pointer.x;
             const distY = curY - pointer.y;
@@ -184,18 +182,17 @@ function FullscreenRippleRiverBg({ titleText, deckText }) {
 
             if (dist < rippleRadius) {
               const force = Math.pow(1 - dist / rippleRadius, 1.5);
-              // 径向弹开 + 随鼠标滑动方向的波纹波动
               const repel = force * 9.5;
               item.vx += (distX / dist) * repel + pointer.vx * force * 0.14;
               item.vy += (distY / dist) * repel + pointer.vy * force * 0.14;
-              item.vRot += ((distX * item.vy - distY * item.vx) >= 0 ? 1 : -1) * force * 0.012;
+              item.vRot +=
+                (distX * item.vy - distY * item.vx >= 0 ? 1 : -1) * force * 0.012;
               energy = force;
             }
           }
 
-          // 3. 弹簧回复力：鼠标移走后，弹开的字立刻像水面恢复平静一样回弹到流动轨道上
-          const springK = 0.095; // 回弹刚度
-          const damping = 0.78;  // 阻尼（带一点水波余震回弹感）
+          const springK = 0.095;
+          const damping = 0.78;
           item.vx += -item.dx * springK;
           item.vy += -item.dy * springK;
           item.vRot += -item.rot * 0.1;
@@ -208,7 +205,6 @@ function FullscreenRippleRiverBg({ titleText, deckText }) {
           item.dy += item.vy;
           item.rot += item.vRot;
 
-          // 屏幕外的字符跳过绘制，保证满屏高密度也丝滑流畅
           if (curX < -80 || curX > width + 80) continue;
 
           const displacement = Math.hypot(item.dx, item.dy);
@@ -259,6 +255,7 @@ function FullscreenRippleRiverBg({ titleText, deckText }) {
 }
 
 export default function HomePage() {
+  const { user } = useAuth();
   const { data, loading, error } = useSite();
   const siteProfile = (data && data.profile) || { name: '我的主页', tagline: '', deck: '' };
 
@@ -289,8 +286,8 @@ export default function HomePage() {
               看我在做什么
               <ArrowUpRight size={16} strokeWidth={1.5} />
             </a>
-            <Link to="/access" className="btn btn-quiet">
-              站长登录
+            <Link to={user ? '/admin' : '/access'} className="btn btn-quiet">
+              {user ? '去后台写文章' : '站长登录'}
             </Link>
           </div>
           {data && data.isDemo && (

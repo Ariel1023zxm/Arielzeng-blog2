@@ -22,6 +22,8 @@ export default function EntriesPanel({ sections, userId, onChange, onError }) {
   const [form, setForm] = useState(emptyForm);
   const [editing, setEditing] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [coverError, setCoverError] = useState('');
 
   useEffect(() => {
     if (!sectionId && sections.length > 0) setSectionId(sections[0].id);
@@ -33,6 +35,8 @@ export default function EntriesPanel({ sections, userId, onChange, onError }) {
   const reset = () => {
     setForm(emptyForm);
     setEditing(null);
+    setNotice('');
+    setCoverError('');
   };
 
   const save = async (event) => {
@@ -46,6 +50,7 @@ export default function EntriesPanel({ sections, userId, onChange, onError }) {
       return;
     }
     setBusy(true);
+    setCoverError('');
     try {
       if (editing) {
         await updateEntry(editing, form);
@@ -63,6 +68,8 @@ export default function EntriesPanel({ sections, userId, onChange, onError }) {
 
   const startEdit = (entry) => {
     setEditing(entry);
+    setNotice('');
+    setCoverError('');
     setForm({
       title: entry.title || '',
       body: entry.body || '',
@@ -78,19 +85,32 @@ export default function EntriesPanel({ sections, userId, onChange, onError }) {
     });
   };
 
-  const [notice, setNotice] = useState('');
-
   const uploadCover = async (event) => {
     const file = event.target.files && event.target.files[0];
     if (!file) return;
+    if (!userId) {
+      const msg = '未获取到登录账号（userId 为空），请退出重新登录后再传封面。';
+      setCoverError(msg);
+      onError(msg);
+      event.target.value = '';
+      return;
+    }
     setBusy(true);
     setNotice('');
+    setCoverError('');
     try {
       const { url, mode } = await prepareImage(file, userId, 'cover');
       setForm((prev) => ({ ...prev, cover_url: url }));
-      setNotice(mode === 'library' ? '封面已保存到站内图库（平台图床暂时不可用，不影响显示）。' : '封面已上传。');
+      setNotice(
+        mode === 'library'
+          ? `封面已保存到站内图库（${url}），记得点底部「发布这条 / 保存修改」。`
+          : '封面已上传，记得点底部「发布这条 / 保存修改」。'
+      );
     } catch (err) {
-      onError(err.message);
+      const msg = err?.message || '封面上传失败';
+      console.error('[uploadCover]', err);
+      setCoverError(msg);
+      onError(msg);
     } finally {
       setBusy(false);
       event.target.value = '';
@@ -100,8 +120,16 @@ export default function EntriesPanel({ sections, userId, onChange, onError }) {
   const insertBodyImage = async (event) => {
     const files = Array.from(event.target.files || []);
     if (!files.length) return;
+    if (!userId) {
+      const msg = '未获取到登录账号（userId 为空），请退出重新登录后再插图。';
+      setCoverError(msg);
+      onError(msg);
+      event.target.value = '';
+      return;
+    }
     setBusy(true);
     setNotice('');
+    setCoverError('');
     const lines = [];
     let inline = 0;
     try {
@@ -116,11 +144,14 @@ export default function EntriesPanel({ sections, userId, onChange, onError }) {
       }));
       setNotice(
         inline > 0
-          ? `已插入 ${lines.length} 张图（${inline} 张存到站内图库，平台图床暂时不可用，不影响显示）。`
+          ? `已插入 ${lines.length} 张图（${inline} 张存到站内图库）。`
           : `已插入 ${lines.length} 张图。`
       );
     } catch (err) {
-      onError(err.message);
+      const msg = err?.message || '正文插图失败';
+      console.error('[insertBodyImage]', err);
+      setCoverError(msg);
+      onError(msg);
     } finally {
       setBusy(false);
       event.target.value = '';
@@ -252,13 +283,21 @@ export default function EntriesPanel({ sections, userId, onChange, onError }) {
               className="input"
               value={form.cover_url}
               placeholder="粘贴图片地址，或用右边按钮上传"
-              onChange={(event) => setForm({ ...form, cover_url: event.target.value })}
+              onChange={(event) => {
+                setCoverError('');
+                setForm({ ...form, cover_url: event.target.value });
+              }}
             />
             <label className="btn btn-secondary btn-sm upload-btn">
               {busy ? '上传中…' : '上传'}
               <input type="file" accept="image/*" onChange={uploadCover} hidden />
             </label>
           </div>
+          {coverError && (
+            <p className="field-error" role="alert" style={{ marginTop: 6 }}>
+              {coverError}
+            </p>
+          )}
           {form.cover_url && (
             <MediaImage className="cover-preview" src={form.cover_url} alt="封面预览" />
           )}
@@ -357,10 +396,20 @@ export default function EntriesPanel({ sections, userId, onChange, onError }) {
               </span>
             </div>
             <div className="admin-row-actions">
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => startEdit(entry)} disabled={busy}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => startEdit(entry)}
+                disabled={busy}
+              >
                 编辑
               </button>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => remove(entry)} disabled={busy}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => remove(entry)}
+                disabled={busy}
+              >
                 删除
               </button>
             </div>
@@ -370,6 +419,3 @@ export default function EntriesPanel({ sections, userId, onChange, onError }) {
     </div>
   );
 }
-
-
-

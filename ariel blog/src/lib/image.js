@@ -1,17 +1,6 @@
 import { uploadImage } from './storage';
 import { saveMedia } from './mediaStore';
 
-/**
- * 图片处理
- * ---------------------------------------------------------------
- * 平台的文件存储（Storage）对本站不可用：读任何对象都返回 502，
- * 所以上传这条路不能当主力。现在的顺序是：
- *   1. 浏览器里压到 200KB 以内（省流量，也避免把库撑大）
- *   2. 试着传到平台存储，并真的加载一次确认能显示
- *   3. 传不上或打不开 → 存进 site_media 表，只返回 media://<id>
- * 两种方式前端都能显示，正文里永远不会塞几百 KB 的 base64。
- */
-
 const MAX_BYTES = 200 * 1024;
 
 const loadSource = async (file) => {
@@ -19,7 +8,7 @@ const loadSource = async (file) => {
     try {
       return await createImageBitmap(file);
     } catch {
-      /* HEIC 之类不走这条路，交给下面的 img 兜底 */
+      /* HEIC 等交由 img 兜底 */
     }
   }
   return new Promise((resolve, reject) => {
@@ -31,7 +20,7 @@ const loadSource = async (file) => {
     };
     img.onerror = () => {
       URL.revokeObjectURL(objectUrl);
-      reject(new Error('这张图读不出来，试试 JPG 或 PNG。'));
+      reject(new Error('这张图读不出来，试试转成 JPG 或 PNG 再上传。'));
     };
     img.src = objectUrl;
   });
@@ -74,7 +63,7 @@ export async function compressImage(file, maxWidth = 1500) {
 }
 
 /** 真的加载一次，确认这个地址能看到图 */
-export const canLoad = (url, timeout = 4500) =>
+export const canLoad = (url, timeout = 2500) =>
   new Promise((resolve) => {
     if (!url) {
       resolve(false);
@@ -96,29 +85,32 @@ export const canLoad = (url, timeout = 4500) =>
     img.src = url;
   });
 
-/**
- * 存一张图，返回可以直接放进正文/封面的地址。
- * @param {File} file
- * @param {string} userId 站长 uid，写 site_media 时需要
- * @param {string} prefix 存储前缀，如 cover / body
- */
 export async function prepareImage(file, userId, prefix = 'image') {
   if (!file) throw new Error('没有选到文件。');
-  if (!/^image\//.test(file.type)) throw new Error('只能选图片文件。');
+  if (!/^image\//.test(file.type) && !/\.(jpe?g|png|gif|webp|heic|heif)$/i.test(file.name || '')) {
+    throw new Error('只能选图片文件。');
+  }
 
   const { dataUrl, bytes } = await compressImage(file);
 
+  let uploadReason = '';
   try {
-    const blob = await (await fetch(dataUrl)).blob();
+    const res = await fetch(dataUrl);
+    const blob = await res.blob();
     const fake = new File([blob], `${prefix}-${Date.now()}.jpg`, { type: 'image/jpeg' });
     const uploaded = await uploadImage(fake, prefix);
-    if (await canLoad(uploaded)) {
+    if (uploaded && (await canLoad(uploaded))) {
       return { url: uploaded, mode: 'cdn', bytes };
     }
-  } catch {
-    /* 平台存储不可用，继续走下面的兜底 */
+    uploadReason = '存储链接加载失败';
+  } catch (err) {
+    uploadReason = err?.message || '平台存储不可用';
   }
 
-  const ref = await saveMedia(userId, dataUrl);
-  return { url: ref, mode: 'library', bytes };
+  try {
+    const ref = await saveMedia(userId, dataUrl);
+    return { url: ref, mode: 'library', bytes };
+  } catch (err) {
+    throw new Error(`图片上传失败（${uploadReason}），且存入站内图库也失败：${err?.message || '请检查 site_media 权限'}`);
+  }
 }

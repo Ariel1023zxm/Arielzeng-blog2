@@ -1,11 +1,13 @@
 // src/lib/tracker.js
 import { supabase } from './supabase';
 
+const DEDUP_WINDOW_MS = 30 * 1000;
+
 function getOrCreateVisitorId() {
   const key = 'ariel_visitor_id';
   let id = localStorage.getItem(key);
   if (!id) {
-    id = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random();
+    id = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     localStorage.setItem(key, id);
   }
   return id;
@@ -30,26 +32,42 @@ function parseClientInfo() {
   return { device_type, app_source };
 }
 
-// 静默上报（同一个页面短时间内不重复记录）
+function shouldSkipDuplicate(path) {
+  try {
+    const key = `ariel_pv_${path}`;
+    const last = Number(sessionStorage.getItem(key) || 0);
+    const now = Date.now();
+    if (now - last < DEDUP_WINDOW_MS) return true;
+    sessionStorage.setItem(key, String(now));
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export async function trackPageView(path = window.location.pathname) {
   try {
-    // 排除你自己的后台页面，不污染真实访客数据
-    if (path.startsWith('/admin') || path.startsWith('/access')) return;
+    if (!path || path.startsWith('/admin') || path.startsWith('/access')) return;
+    if (shouldSkipDuplicate(path)) return;
 
     const { device_type, app_source } = parseClientInfo();
     const visitor_id = getOrCreateVisitorId();
     const referrer = document.referrer || 'Direct';
 
-    await supabase.from('page_visits').insert([
+    const { error } = await supabase.from('page_visits').insert([
       {
         path,
         referrer,
         device_type,
         app_source,
-        visitor_id,
-      },
+        visitor_id
+      }
     ]);
-  } catch {
-    // 静默失败，绝不影响前台浏览体验
+
+    if (error) {
+      console.warn('[tracker] page_visits insert failed:', error.message);
+    }
+  } catch (err) {
+    console.warn('[tracker] unexpected error:', err);
   }
 }

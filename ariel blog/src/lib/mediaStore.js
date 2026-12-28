@@ -1,30 +1,36 @@
 import { supabase } from './supabase';
 
-/**
- * 图片存储
- * ---------------------------------------------------------------
- * 平台的 Storage 服务对本站不可用（读任何对象都是 502），
- * 所以图片不再走文件存储，而是压到 200KB 以内后存进 site_media 表，
- * 正文和封面只保存 `media://<id>` 这样的短引用。
- * 好处：正文很小、列表查询不会拖上几 MB 的图、图片按需加载。
- */
-
 const PREFIX = 'media://';
+const MAX_CACHE_SIZE = 100;
 const cache = new Map();
 
 export const isMediaRef = (value) => typeof value === 'string' && value.startsWith(PREFIX);
 
 export const mediaId = (value) => value.slice(PREFIX.length);
 
+function setCache(id, dataUrl) {
+  if (cache.size >= MAX_CACHE_SIZE) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey) cache.delete(oldestKey);
+  }
+  cache.set(id, dataUrl);
+}
+
 /** 存一张图，返回 media:// 引用 */
 export async function saveMedia(userId, dataUrl) {
+  if (!userId) {
+    throw new Error('缺少站长账号信息（userId），请重新登录后再上传图片。');
+  }
   const { data, error } = await supabase
     .from('site_media')
     .insert({ owner_id: userId, data: dataUrl })
     .select('id')
     .single();
-  if (error) throw new Error(error.message);
-  cache.set(data.id, dataUrl);
+
+  if (error) {
+    throw new Error(`写入 site_media 失败：${error.message}`);
+  }
+  setCache(data.id, dataUrl);
   return `${PREFIX}${data.id}`;
 }
 
@@ -36,8 +42,18 @@ export async function resolveMedia(value) {
   const id = mediaId(value);
   if (cache.has(id)) return cache.get(id);
 
-  const { data, error } = await supabase.from('site_media').select('data').eq('id', id).maybeSingle();
-  if (error || !data) return '';
-  cache.set(id, data.data);
+  const { data, error } = await supabase
+    .from('site_media')
+    .select('data')
+    .eq('id', id)
+    .maybeSingle();
+
+  if (error) {
+    console.warn('[mediaStore] resolveMedia failed:', error.message);
+    return '';
+  }
+  if (!data || !data.data) return '';
+
+  setCache(id, data.data);
   return data.data;
 }

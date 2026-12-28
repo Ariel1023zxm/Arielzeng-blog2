@@ -7,7 +7,7 @@ import BodyBlocks, { firstImage, parseImages } from '../common/BodyBlocks';
 import MediaImage from '../common/MediaImage';
 
 const DEFAULT_LIMIT = 4;
-const MASONRY_LIMIT = 3;
+const NOTES_LIMIT = 3;
 
 const paragraphs = (text) =>
   (text || '')
@@ -15,32 +15,36 @@ const paragraphs = (text) =>
     .map((item) => item.trim())
     .filter(Boolean);
 
-/** 解析日期字符串为时间戳，无法解析则返回 0 */
+const isNotesSection = (section) =>
+  section?.template === 'masonry' || section?.kind === 'notes';
+
+/** 解析日期为时间戳，兼容 2026.12.4 / 2026-12-4 / 2026/12/4 / 中文年月日 */
 function parseEntryDate(entry) {
-  if (entry && entry.date_label) {
-    const normalized = String(entry.date_label)
+  if (entry?.date_label) {
+    const parts = String(entry.date_label)
       .trim()
-      .replace(/[./年]/g, '-')
-      .replace(/月/g, '-')
-      .replace(/日/g, '');
-    const parsed = Date.parse(normalized);
-    if (!Number.isNaN(parsed)) return parsed;
+      .match(/(\d{4})[./年-](\d{1,2})[./月-](\d{1,2})/);
+    if (parts) {
+      const y = Number(parts[1]);
+      const m = String(parts[2]).padStart(2, '0');
+      const d = String(parts[3]).padStart(2, '0');
+      const parsed = Date.parse(`${y}-${m}-${d}`);
+      if (!Number.isNaN(parsed)) return parsed;
+    }
   }
-  if (entry && entry.created_at) {
+  if (entry?.created_at) {
     const parsed = Date.parse(entry.created_at);
     if (!Number.isNaN(parsed)) return parsed;
   }
   return 0;
 }
 
-/** 按日期倒序（最新在最上面），日期相同再按 position / created_at 兜底 */
+/** 按日期倒序（最新在最上面），日期相同再按 position 兜底 */
 function sortEntriesByDateDesc(entries = []) {
   return [...entries].sort((a, b) => {
     const diff = parseEntryDate(b) - parseEntryDate(a);
     if (diff !== 0) return diff;
-    const posDiff = (Number(b.position) || 0) - (Number(a.position) || 0);
-    if (posDiff !== 0) return posDiff;
-    return parseEntryDate(b) - parseEntryDate(a);
+    return (Number(b.position) || 0) - (Number(a.position) || 0);
   });
 }
 
@@ -177,10 +181,13 @@ function ListTemplate({ entries }) {
   );
 }
 
-function CardsTemplate({ entries }) {
+function CardsTemplate({ entries, isNotes }) {
   if (!entries.length) return <Empty />;
+  const limit = isNotes ? NOTES_LIMIT : 4;
+  const unit = isNotes ? '条' : '篇';
+
   return (
-    <CollapsibleList items={entries} limit={4}>
+    <CollapsibleList items={entries} limit={limit} unit={unit}>
       {(visibleEntries) => (
         <div className="cards-grid" data-component="entry-cards">
           {visibleEntries.map((entry) => (
@@ -470,10 +477,9 @@ function LinksTemplate({ entries }) {
 /** 便签墙：短句瀑布流，适合碎碎念（按日期倒序，默认折叠只看最新 3 条） */
 function MasonryTemplate({ entries }) {
   if (!entries.length) return <Empty />;
-  const sortedEntries = useMemo(() => sortEntriesByDateDesc(entries), [entries]);
 
   return (
-    <CollapsibleList items={sortedEntries} limit={MASONRY_LIMIT} unit="条">
+    <CollapsibleList items={entries} limit={NOTES_LIMIT} unit="条">
       {(visibleEntries) => (
         <div className="masonry" data-component="entry-masonry">
           {visibleEntries.map((entry) => (
@@ -512,4 +518,41 @@ export const templateOptions = [
   { value: 'timeline', label: '时间线 · 左侧日期（默认收起多余）' },
   { value: 'prose', label: '长文 · 单栏阅读' },
   { value: 'gallery', label: '相册集 · 图片分组' },
-  { value: '
+  { value: 'videos', label: '视频集 · 按标签分组' },
+  { value: 'quotes', label: '金句 · 大字摘录' },
+  { value: 'faq', label: '问答 · 折叠展开' },
+  { value: 'steps', label: '步骤 · 自动编号' },
+  { value: 'links', label: '外链墙 · 站点收藏' },
+  { value: 'masonry', label: '便签墙 · 瀑布流短句（默认最新 3 条）' }
+];
+
+export default function SectionBlock({ section }) {
+  const Template = templates[section.template] || ListTemplate;
+  const notesMode = isNotesSection(section);
+
+  const entries = useMemo(() => {
+    const raw = section.entries || [];
+    return notesMode ? sortEntriesByDateDesc(raw) : raw;
+  }, [section.entries, notesMode]);
+
+  const listKey = `${section.id}-${entries.length}-${entries[0]?.id || ''}`;
+
+  return (
+    <section
+      className="block"
+      id={`section-${section.id}`}
+      data-component={`block-${section.template}`}
+    >
+      <div className="section-head">
+        <div>
+          <p className="eyebrow">{section.kind}</p>
+          <h2 className="h3" style={{ marginTop: 8 }}>
+            {section.title}
+          </h2>
+        </div>
+        {section.subtitle && <p className="caption section-sub">{section.subtitle}</p>}
+      </div>
+      <Template key={listKey} entries={entries} isNotes={notesMode} />
+    </section>
+  );
+}

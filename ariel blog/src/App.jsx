@@ -18,6 +18,9 @@ function ScrollToTop() {
 
   useEffect(() => {
     window.scrollTo(0, 0);
+    if (pathname.startsWith('/admin') || pathname.startsWith('/access')) {
+      return;
+    }
     trackPageView(pathname);
   }, [pathname]);
 

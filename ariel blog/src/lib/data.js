@@ -5,6 +5,30 @@ const unwrap = (result) => {
   return result.data;
 };
 
+const ENTRY_FIELDS = [
+  'section_id',
+  'title',
+  'body',
+  'excerpt',
+  'tag',
+  'date_label',
+  'slug',
+  'visibility',
+  'position',
+  'cover_url',
+  'layout',
+  'featured',
+  'media_url'
+];
+
+const pickEntryFields = (source = {}) => {
+  const out = {};
+  ENTRY_FIELDS.forEach((key) => {
+    if (source[key] !== undefined) out[key] = source[key];
+  });
+  return out;
+};
+
 /** 链接别名：只保留字母数字与中文，其余转连字符；纯中文标题返回空串，此时用 id 兜底 */
 export const normalizeSlug = (raw, title) => {
   const source = (raw || '').trim();
@@ -79,21 +103,20 @@ export async function fetchAdminSite() {
 
 /** 全部公开文章，按日期从新到旧 */
 export async function fetchPublicEntries() {
-  const rows = unwrap(
+  return unwrap(
     await supabase
       .from('page_entries')
       .select('*')
       .order('date_label', { ascending: false })
   );
-  return rows;
 }
 
-/** 访问记录（仅站长可读） */
+/** 访问记录（仅站长可读，对齐 page_visits） */
 export async function fetchViews(limit = 5000) {
   return unwrap(
     await supabase
-      .from('page_views')
-      .select('path, session_key, created_at')
+      .from('page_visits')
+      .select('path, referrer, device_type, app_source, visitor_id, created_at')
       .order('created_at', { ascending: false })
       .limit(limit)
   );
@@ -170,7 +193,7 @@ export async function reorderSections(sections) {
 
 export async function createEntry(userId, sectionId, data) {
   const isPrivate = data.visibility !== 'public';
-  const base = {
+  const base = pickEntryFields({
     section_id: sectionId,
     title: data.title || '',
     body: data.body || '',
@@ -184,21 +207,12 @@ export async function createEntry(userId, sectionId, data) {
     layout: data.layout || 'standard',
     featured: Boolean(data.featured),
     media_url: data.media_url || ''
-  };
+  });
 
-  if (isPrivate) {
-    return unwrap(
-      await supabase
-        .from('private_entries')
-        .insert({ ...base, owner_id: userId })
-        .select()
-        .single()
-    );
-  }
-
+  const table = isPrivate ? 'private_entries' : 'page_entries';
   return unwrap(
     await supabase
-      .from('page_entries')
+      .from(table)
       .insert({ ...base, owner_id: userId })
       .select()
       .single()
@@ -209,35 +223,36 @@ export async function updateEntry(entry, patch) {
   const wasPrivate = Boolean(entry._private);
   const nextVisibility = patch.visibility || entry.visibility;
   const willBePrivate = nextVisibility !== 'public';
+  const cleanPatch = pickEntryFields({
+    ...patch,
+    slug: patch.slug !== undefined ? normalizeSlug(patch.slug, patch.title ?? entry.title) || null : undefined
+  });
 
   if (wasPrivate === willBePrivate) {
     const table = wasPrivate ? 'private_entries' : 'page_entries';
-    unwrap(await supabase.from(table).update(patch).eq('id', entry.id));
+    unwrap(await supabase.from(table).update(cleanPatch).eq('id', entry.id));
     return;
   }
 
-  const { id, _private, created_at, owner_id, ...rest } = entry;
-  const merged = { ...rest, ...patch, section_id: entry.section_id };
+  const merged = pickEntryFields({
+    ...entry,
+    ...cleanPatch,
+    section_id: entry.section_id,
+    visibility: willBePrivate ? nextVisibility : 'public'
+  });
 
-  if (willBePrivate) {
-    unwrap(
-      await supabase
-        .from('private_entries')
-        .insert({ ...merged, owner_id: owner_id })
-        .select()
-        .single()
-    );
-    unwrap(await supabase.from('page_entries').delete().eq('id', id));
-  } else {
-    unwrap(
-      await supabase
-        .from('page_entries')
-        .insert({ ...merged, owner_id: owner_id })
-        .select()
-        .single()
-    );
-    unwrap(await supabase.from('private_entries').delete().eq('id', id));
-  }
+  const targetTable = willBePrivate ? 'private_entries' : 'page_entries';
+  const sourceTable = wasPrivate ? 'private_entries' : 'page_entries';
+  const ownerId = entry.owner_id;
+
+  unwrap(
+    await supabase
+      .from(targetTable)
+      .insert({ ...merged, ...(ownerId ? { owner_id: ownerId } : {}) })
+      .select()
+      .single()
+  );
+  unwrap(await supabase.from(sourceTable).delete().eq('id', entry.id));
 }
 
 export async function deleteEntry(entry) {
@@ -369,4 +384,3 @@ export async function seedDefaults(userId, profileSeed) {
     ]);
   }
 }
-

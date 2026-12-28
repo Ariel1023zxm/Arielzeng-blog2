@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Play, ChevronDown, ChevronUp } from 'lucide-react';
 import { entryKey } from '../../lib/data';
@@ -7,12 +7,42 @@ import BodyBlocks, { firstImage, parseImages } from '../common/BodyBlocks';
 import MediaImage from '../common/MediaImage';
 
 const DEFAULT_LIMIT = 4;
+const MASONRY_LIMIT = 3;
 
 const paragraphs = (text) =>
   (text || '')
     .split(/\n{2,}/)
     .map((item) => item.trim())
     .filter(Boolean);
+
+/** 解析日期字符串为时间戳，无法解析则返回 0 */
+function parseEntryDate(entry) {
+  if (entry && entry.date_label) {
+    const normalized = String(entry.date_label)
+      .trim()
+      .replace(/[./年]/g, '-')
+      .replace(/月/g, '-')
+      .replace(/日/g, '');
+    const parsed = Date.parse(normalized);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  if (entry && entry.created_at) {
+    const parsed = Date.parse(entry.created_at);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  return 0;
+}
+
+/** 按日期倒序（最新在最上面），日期相同再按 position / created_at 兜底 */
+function sortEntriesByDateDesc(entries = []) {
+  return [...entries].sort((a, b) => {
+    const diff = parseEntryDate(b) - parseEntryDate(a);
+    if (diff !== 0) return diff;
+    const posDiff = (Number(b.position) || 0) - (Number(a.position) || 0);
+    if (posDiff !== 0) return posDiff;
+    return parseEntryDate(b) - parseEntryDate(a);
+  });
+}
 
 function Empty({ hint }) {
   return (
@@ -23,7 +53,7 @@ function Empty({ hint }) {
 }
 
 /** 超过 limit 条时自动折叠，支持一键展开/收起 */
-function CollapsibleList({ items, limit = DEFAULT_LIMIT, children }) {
+function CollapsibleList({ items, limit = DEFAULT_LIMIT, unit = '篇', children }) {
   const [expanded, setExpanded] = useState(false);
   const total = items.length;
   const hasMore = total > limit;
@@ -46,7 +76,7 @@ function CollapsibleList({ items, limit = DEFAULT_LIMIT, children }) {
               </>
             ) : (
               <>
-                展开全部（共 {total} 篇）
+                展开全部（共 {total} {unit}）
                 <ChevronDown size={15} strokeWidth={1.6} />
               </>
             )}
@@ -414,7 +444,9 @@ function LinksTemplate({ entries }) {
   return (
     <div className="links" data-component="entry-links">
       {entries.map((entry) => {
-        const href = (entry.media_url || '').trim() || (/^https?:\/\//.test(entry.excerpt || '') ? entry.excerpt.trim() : '');
+        const href =
+          (entry.media_url || '').trim() ||
+          (/^https?:\/\//.test(entry.excerpt || '') ? entry.excerpt.trim() : '');
         return (
           <a
             className="link-item"
@@ -435,11 +467,13 @@ function LinksTemplate({ entries }) {
   );
 }
 
-/** 便签墙：短句瀑布流，适合碎碎念 */
+/** 便签墙：短句瀑布流，适合碎碎念（按日期倒序，默认折叠只看最新 3 条） */
 function MasonryTemplate({ entries }) {
   if (!entries.length) return <Empty />;
+  const sortedEntries = useMemo(() => sortEntriesByDateDesc(entries), [entries]);
+
   return (
-    <CollapsibleList items={entries} limit={6}>
+    <CollapsibleList items={sortedEntries} limit={MASONRY_LIMIT} unit="条">
       {(visibleEntries) => (
         <div className="masonry" data-component="entry-masonry">
           {visibleEntries.map((entry) => (
@@ -478,29 +512,4 @@ export const templateOptions = [
   { value: 'timeline', label: '时间线 · 左侧日期（默认收起多余）' },
   { value: 'prose', label: '长文 · 单栏阅读' },
   { value: 'gallery', label: '相册集 · 图片分组' },
-  { value: 'videos', label: '视频集 · 按标签分组' },
-  { value: 'quotes', label: '金句 · 大字摘录' },
-  { value: 'faq', label: '问答 · 折叠展开' },
-  { value: 'steps', label: '步骤 · 自动编号' },
-  { value: 'links', label: '外链墙 · 站点收藏' },
-  { value: 'masonry', label: '便签墙 · 瀑布流短句' }
-];
-
-export default function SectionBlock({ section }) {
-  const Template = templates[section.template] || ListTemplate;
-
-  return (
-    <section className="block" id={`section-${section.id}`} data-component={`block-${section.template}`}>
-      <div className="section-head">
-        <div>
-          <p className="eyebrow">{section.kind}</p>
-          <h2 className="h3" style={{ marginTop: 8 }}>
-            {section.title}
-          </h2>
-        </div>
-        {section.subtitle && <p className="caption section-sub">{section.subtitle}</p>}
-      </div>
-      <Template entries={section.entries || []} />
-    </section>
-  );
-}
+  { value: '

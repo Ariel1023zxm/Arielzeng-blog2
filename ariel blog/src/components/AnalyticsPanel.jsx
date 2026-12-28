@@ -2,6 +2,25 @@
 import { useEffect, useState, useMemo } from 'react';
 import { supabase } from '../lib/supabase';
 
+/** 把英文路径映射成更直观的中文名 */
+function formatPageLabel(path) {
+  const clean = (path || '').trim() || '/';
+  const exactMap = {
+    '/': '首页 (/)',
+    '/about': '关于我 (/about)',
+    '/archive': '归档页 (/archive)',
+    '/guestbook': '留言板 (/guestbook)',
+  };
+  if (exactMap[clean]) return exactMap[clean];
+  if (clean.startsWith('/post/')) {
+    return `文章：${decodeURIComponent(clean.replace('/post/', ''))}`;
+  }
+  if (clean.startsWith('/album/')) {
+    return `相册：${decodeURIComponent(clean.replace('/album/', ''))}`;
+  }
+  return clean;
+}
+
 export default function AnalyticsPanel() {
   const [days, setDays] = useState(30);
   const [rows, setRows] = useState([]);
@@ -65,13 +84,14 @@ export default function AnalyticsPanel() {
   }, [rows]);
 
   const exportCSV = () => {
-    const headers = ['时间', '页面路径', '设备类型', '来源App/浏览器', '来源网址', '匿名访客ID'];
+    const headers = ['时间', '页面路径', '页面名称', '设备类型', '来源App/浏览器', '来源网址', '匿名访客ID'];
     const csvRows = [
       headers.join(','),
       ...rows.map((r) =>
         [
           r.created_at ? new Date(r.created_at).toLocaleString('zh-CN') : '',
           `"${String(r.path || '').replace(/"/g, '""')}"`,
+          `"${formatPageLabel(r.path).replace(/"/g, '""')}"`,
           `"${String(r.device_type || '').replace(/"/g, '""')}"`,
           `"${String(r.app_source || '').replace(/"/g, '""')}"`,
           `"${String(r.referrer || '').replace(/"/g, '""')}"`,
@@ -151,7 +171,9 @@ export default function AnalyticsPanel() {
             <div>
               <strong style={{ fontSize: 13, color: '#6B4F35' }}>热门页面</strong>
               <ul style={{ paddingLeft: 16, fontSize: 13, color: '#3E3328' }}>
-                {stats.pages.map(([k, v]) => <li key={k}>{k}: {v}</li>)}
+                {stats.pages.map(([k, v]) => (
+                  <li key={k}>{formatPageLabel(k)}: {v}</li>
+                ))}
               </ul>
             </div>
           </div>

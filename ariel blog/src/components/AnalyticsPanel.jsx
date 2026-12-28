@@ -201,7 +201,6 @@ export default function AnalyticsPanel({ sections: propSections = null }) {
       ).slice(0, 6),
       topSections: countBy(contentRows, (x) => x.meta.sectionLabel).slice(0, 6),
       lastActionSections: countBy(lastActions, (x) => x.meta.sectionLabel).slice(0, 6),
-      recentTrails: lastActions.slice(0, 15),
       resolveMeta,
     };
   }, [rows, entryMap]);
@@ -338,35 +337,6 @@ export default function AnalyticsPanel({ sections: propSections = null }) {
               <ul style={{ paddingLeft: 16, fontSize: 13, color: '#3E3328' }}>
                 {stats.apps.map(([k, v]) => <li key={k}>{k}: {v}</li>)}
               </ul>
-            </div>
-          </div>
-
-          <div style={{ marginTop: 20, borderTop: '1px solid #E5DDD0', paddingTop: 14 }}>
-            <strong style={{ fontSize: 13, color: '#6B4F35' }}>访客最后动作链路（最近 15 位）</strong>
-            <div style={{ marginTop: 8, display: 'grid', gap: 6, fontSize: 12, color: '#3E3328' }}>
-              {stats.recentTrails.map(({ row, meta }) => (
-                <div
-                  key={row.id}
-                  style={{
-                    background: '#fff',
-                    border: '1px solid #EAE2D6',
-                    borderRadius: 8,
-                    padding: '8px 10px',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    gap: 8,
-                    flexWrap: 'wrap',
-                  }}
-                >
-                  <span>
-                    <strong>{meta.contentLabel}</strong> → 板块：<em>{meta.sectionLabel}</em>
-                  </span>
-                  <span style={{ color: '#8A7E72' }}>
-                    {row.device_type || 'Unknown'} · {row.app_source || 'Unknown'} ·{' '}
-                    {row.created_at ? new Date(row.created_at).toLocaleString('zh-CN') : ''}
-                  </span>
-                </div>
-              ))}
             </div>
           </div>
         </>

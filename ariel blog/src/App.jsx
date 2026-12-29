@@ -45,7 +45,7 @@ function HomeOrGalaxyEntry() {
   };
 
   if (showGalaxy) {
-    return <MemoryGalaxyPage onExitToHome={enterListView} />;
+    return <MemoryGalaxyPage onExitToHome={enterListView} activeMode="galaxy" />;
   }
   return <HomePage />;
 }
@@ -55,7 +55,7 @@ export default function App() {
     <BrowserRouter>
       <ScrollToTop />
       <Routes>
-        <Route path="/galaxy" element={<MemoryGalaxyPage />} />
+        <Route path="/galaxy" element={<MemoryGalaxyPage activeMode="galaxy" />} />
         <Route element={<PublicLayout />}>
           <Route path="/" element={<HomeOrGalaxyEntry />} />
           <Route path="/about" element={<AboutPage />} />

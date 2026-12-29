@@ -8,6 +8,7 @@ const links = [
   { to: '/', label: '首页' },
   { to: '/about', label: '关于' },
   { to: '/archive', label: '文章' },
+  { to: '/galaxy', label: '情绪星云' },
   { to: '/guestbook', label: '留言' },
   { to: '/admin', label: '后台' }
 ];
@@ -46,31 +47,3 @@ export default function Header() {
         <button
           type="button"
           className="menu-btn"
-          aria-expanded={open}
-          aria-label={open ? '关闭菜单' : '打开菜单'}
-          onClick={() => setOpen((value) => !value)}
-        >
-          {open ? <X size={18} strokeWidth={1.5} /> : <Menu size={18} strokeWidth={1.5} />}
-        </button>
-      </div>
-
-      {open && (
-        <div className="mobile-menu" data-component="mobile-menu">
-          <div className="mobile-menu-top">
-            <span className="brand-name">{siteProfile.name}</span>
-            <button type="button" className="menu-btn" aria-label="关闭菜单" onClick={() => setOpen(false)}>
-              <X size={18} strokeWidth={1.5} />
-            </button>
-          </div>
-          {links.map((link) => (
-            <Link key={link.to} to={link.to}>
-              {link.label}
-            </Link>
-          ))}
-          <Link to={isAuthed ? '/admin' : '/access'}>{isAuthed ? '去编辑' : '站长登录'}</Link>
-        </div>
-      )}
-    </header>
-  );
-}
-

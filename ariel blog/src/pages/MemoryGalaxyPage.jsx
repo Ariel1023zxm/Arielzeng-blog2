@@ -17,10 +17,10 @@ import { entryKey } from '../lib/data';
 import BodyBlocks from '../components/common/BodyBlocks';
 
 const MOOD_PALETTE = [
-  { key: 'excited', label: '亢奋', core: '#FFF7DA', color: '#F7C95C', match: ['亢奋', '开心', '爽', '燃', '兴奋', '惊喜', 'excited', 'joy'] },
-  { key: 'calm', label: '平静', core: '#E6F2FF', color: '#78B6FF', match: ['平静', '治愈', '安静', '日常', '放松', 'calm', 'peace'] },
-  { key: 'emo', label: 'emo', core: '#F4EAFF', color: '#B784FF', match: ['emo', '暗紫', '忧郁', '深夜', '敏感', '孤独', 'sad'] },
-  { key: 'rant', label: '吐槽', core: '#FFE8E2', color: '#FF7B66', match: ['吐槽', '愤怒', '烦', '崩溃', '骂', '碎碎念', 'rant'] },
+  { key: 'excited', label: '亢奋', core: '#FFF5D1', color: '#E8B84B', match: ['亢奋', '开心', '爽', '燃', '兴奋', '惊喜', 'excited', 'joy'] },
+  { key: 'calm', label: '平静', core: '#DCEEFF', color: '#5E9CE8', match: ['平静', '治愈', '安静', '日常', '放松', 'calm', 'peace'] },
+  { key: 'emo', label: 'emo', core: '#EFE4FF', color: '#9D6CE0', match: ['emo', '暗紫', '忧郁', '深夜', '敏感', '孤独', 'sad'] },
+  { key: 'rant', label: '吐槽', core: '#FFE2DA', color: '#E56653', match: ['吐槽', '愤怒', '烦', '崩溃', '骂', '碎碎念', 'rant'] },
 ];
 
 const FLOW_MAPS = [
@@ -57,7 +57,6 @@ function formatCoords(raHours, decDeg) {
   return `RA ${String(h).padStart(2, '0')}h${String(m).padStart(2, '0')}m · Dec ${sign}${d}°${String(dm).padStart(2, '0')}'`;
 }
 
-/** 计算活星云流场向量（无需外部图片，纯数学产生有机流动） */
 function sampleFlow(mode, x, y, t) {
   const scale = 0.0032;
   if (mode === 'binary') {
@@ -92,7 +91,6 @@ function sampleFlow(mode, x, y, t) {
       vy: (Math.cos(angle) * 0.48 + (y / r) * ringForce) * 0.85,
     };
   }
-  // 默认 vortex：多频正弦 curl 旋涡
   const n1 = Math.sin(x * scale + t * 0.35) * Math.cos(y * scale - t * 0.28);
   const n2 = Math.cos(x * scale * 1.3 - t * 0.22) * Math.sin(y * scale * 1.3 + t * 0.3);
   const r = Math.hypot(x, y) + 1;
@@ -168,10 +166,10 @@ export default function MemoryGalaxyPage({ onExitToHome, activeMode = 'galaxy' }
     return entries.map((entry, idx) => {
       const mood = resolveMood(entry);
       const angle = idx * 2.39996;
-      const dist = 40 + Math.sqrt(idx + 1) * 68;
+      const dist = 48 + Math.sqrt(idx + 1) * 76;
       const len = (entry.body || entry.excerpt || '').length;
-      const size = clamp(3.4 + Math.sqrt(len) * 0.22, 3.5, 9.5);
-      const dustCount = Math.round(clamp(10 + len / 90, 10, 28));
+      const size = clamp(2.8 + Math.sqrt(len) * 0.14, 3.0, 6.2);
+      const dustCount = Math.round(clamp(6 + len / 150, 6, 16));
       return {
         ...entry,
         mood,
@@ -203,16 +201,14 @@ export default function MemoryGalaxyPage({ onExitToHome, activeMode = 'galaxy' }
     resize();
     window.addEventListener('resize', resize);
 
-    // 极暗远景星噪（0 篇文章时也只剩暗夜）
-    stateRef.current.bgNoise = Array.from({ length: 240 }, (_, i) => ({
+    stateRef.current.bgNoise = Array.from({ length: 280 }, (_, i) => ({
       x: (seededRand(i + 4000) - 0.5) * 2400,
       y: (seededRand(i + 8000) - 0.5) * 1800,
-      r: 0.35 + seededRand(i + 12000) * 0.9,
-      alpha: 0.06 + seededRand(i + 16000) * 0.2,
+      r: 0.35 + seededRand(i + 12000) * 0.85,
+      alpha: 0.08 + seededRand(i + 16000) * 0.22,
       phase: seededRand(i + 20000) * Math.PI * 2,
     }));
 
-    // 保留已有星核位置，只为新增文章长出新星核与伴星尘埃
     const existingMap = new Map(stateRef.current.cores.map((c) => [c.id, c]));
     const nextCores = [];
     const nextDust = [];
@@ -226,7 +222,7 @@ export default function MemoryGalaxyPage({ onExitToHome, activeMode = 'galaxy' }
 
       for (let d = 0; d < seed.dustCount; d += 1) {
         const a = seededRand(idx * 97 + d * 13 + 3) * Math.PI * 2;
-        const dist = 12 + seededRand(idx * 53 + d * 7 + 9) * 85;
+        const dist = 14 + seededRand(idx * 53 + d * 7 + 9) * 70;
         nextDust.push({
           ownerId: seed.id,
           mood: seed.mood,
@@ -234,17 +230,38 @@ export default function MemoryGalaxyPage({ onExitToHome, activeMode = 'galaxy' }
           y: core.y + Math.sin(a) * dist,
           vx: 0,
           vy: 0,
-          r: 0.7 + seededRand(idx * 31 + d * 19 + 5) * 2.4,
-          alpha: 0.12 + seededRand(idx * 29 + d * 11 + 2) * 0.34,
+          r: 0.5 + seededRand(idx * 31 + d * 19 + 5) * 1.4,
+          alpha: 0.05 + seededRand(idx * 29 + d * 11 + 2) * 0.14,
           orbitR: dist,
           orbitAngle: a,
-          orbitSpeed: (0.004 + seededRand(d + 1) * 0.008) * (d % 2 === 0 ? 1 : -1),
+          orbitSpeed: (0.003 + seededRand(d + 1) * 0.006) * (d % 2 === 0 ? 1 : -1),
         });
       }
     });
 
     stateRef.current.cores = nextCores;
     stateRef.current.dust = nextDust;
+
+    const findNearestCoreAtScreen = (sx, sy) => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const { cores, camera, moodFilter: filterKey } = stateRef.current;
+      let best = null;
+      let bestD = Math.max(26, 20 * Math.sqrt(camera.zoom));
+
+      for (const c of cores) {
+        const dimmed = filterKey !== 'all' && filterKey !== c.mood.key;
+        if (dimmed) continue;
+        const px = (c.x - camera.x) * camera.zoom + w / 2;
+        const py = (c.y - camera.y) * camera.zoom + h / 2;
+        const d = Math.hypot(sx - px, sy - py);
+        if (d < bestD) {
+          bestD = d;
+          best = { core: c, sx: px, sy: py };
+        }
+      }
+      return best;
+    };
 
     const onWheel = (e) => {
       e.preventDefault();
@@ -259,6 +276,9 @@ export default function MemoryGalaxyPage({ onExitToHome, activeMode = 'galaxy' }
       stateRef.current.pan.lastX = e.clientX;
       stateRef.current.pan.lastY = e.clientY;
       stateRef.current.pan.moved = false;
+      stateRef.current.pointer.x = e.clientX;
+      stateRef.current.pointer.y = e.clientY;
+      stateRef.current.pointer.active = true;
     };
 
     const onPointerMove = (e) => {
@@ -269,7 +289,7 @@ export default function MemoryGalaxyPage({ onExitToHome, activeMode = 'galaxy' }
       if (stateRef.current.pan.active) {
         const dx = e.clientX - stateRef.current.pan.lastX;
         const dy = e.clientY - stateRef.current.pan.lastY;
-        if (Math.hypot(dx, dy) > 4) stateRef.current.pan.moved = true;
+        if (Math.hypot(dx, dy) > 10) stateRef.current.pan.moved = true;
         const z = stateRef.current.camera.zoom;
         stateRef.current.camera.targetX -= dx / z;
         stateRef.current.camera.targetY -= dy / z;
@@ -280,12 +300,12 @@ export default function MemoryGalaxyPage({ onExitToHome, activeMode = 'galaxy' }
       }
     };
 
-    const onPointerUp = () => {
+    const onPointerUp = (e) => {
       const wasClick = stateRef.current.pan.active && !stateRef.current.pan.moved;
       stateRef.current.pan.active = false;
-      if (wasClick && stateRef.current.hoveredId) {
-        const found = stateRef.current.cores.find((c) => c.id === stateRef.current.hoveredId);
-        if (found) setLandedEntry(found);
+      if (wasClick) {
+        const hit = findNearestCoreAtScreen(e.clientX, e.clientY);
+        if (hit) setLandedEntry(hit.core);
       }
     };
 
@@ -310,29 +330,26 @@ export default function MemoryGalaxyPage({ onExitToHome, activeMode = 'galaxy' }
 
       const coreById = new Map(cores.map((c) => [c.id, c]));
 
-      // 1. 流场驱动文章星核
       for (const c of cores) {
         const f = sampleFlow(flowMode, c.x, c.y, t);
-        c.vx = (c.vx + f.vx * 0.06) * 0.94;
-        c.vy = (c.vy + f.vy * 0.06) * 0.94;
+        c.vx = (c.vx + f.vx * 0.05) * 0.94;
+        c.vy = (c.vy + f.vy * 0.05) * 0.94;
         c.x = clamp(c.x + c.vx, -720, 720);
         c.y = clamp(c.y + c.vy, -520, 520);
       }
 
-      // 2. 流场 + 伴星缠绕驱动活星云尘埃
       for (const p of dust) {
         const owner = coreById.get(p.ownerId);
         const f = sampleFlow(flowMode, p.x, p.y, t);
         p.orbitAngle += p.orbitSpeed;
         const targetX = (owner ? owner.x : 0) + Math.cos(p.orbitAngle) * p.orbitR;
         const targetY = (owner ? owner.y : 0) + Math.sin(p.orbitAngle) * p.orbitR;
-        p.vx = (p.vx + (targetX - p.x) * 0.004 + f.vx * 0.04) * 0.92;
-        p.vy = (p.vy + (targetY - p.y) * 0.004 + f.vy * 0.04) * 0.92;
+        p.vx = (p.vx + (targetX - p.x) * 0.004 + f.vx * 0.03) * 0.92;
+        p.vy = (p.vy + (targetY - p.y) * 0.004 + f.vy * 0.03) * 0.92;
         p.x += p.vx;
         p.y += p.vy;
       }
 
-      // 3. 深空黑底
       ctx.fillStyle = '#020409';
       ctx.fillRect(0, 0, w, h);
 
@@ -341,16 +358,14 @@ export default function MemoryGalaxyPage({ onExitToHome, activeMode = 'galaxy' }
       ctx.scale(camera.zoom, camera.zoom);
       ctx.translate(-camera.x, -camera.y);
 
-      // 极暗远景星噪
       for (const s of bgNoise) {
-        const tw = 0.5 + Math.sin(t * 1.4 + s.phase) * 0.5;
+        const tw = 0.55 + Math.sin(t * 1.3 + s.phase) * 0.45;
         ctx.fillStyle = `rgba(215, 228, 255, ${(s.alpha * tw).toFixed(2)})`;
         ctx.beginPath();
         ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // 可选坐标网
       if (drawGrid) {
         ctx.save();
         ctx.strokeStyle = 'rgba(145, 185, 255, 0.12)';
@@ -370,70 +385,73 @@ export default function MemoryGalaxyPage({ onExitToHome, activeMode = 'galaxy' }
         ctx.restore();
       }
 
-      // 叠加模式绘制活星云尘埃
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
+
+      // 克制的伴星尘埃（不再过曝）
       for (const p of dust) {
         const dimmed = filterKey !== 'all' && filterKey !== p.mood.key;
-        const alpha = dimmed ? p.alpha * 0.15 : p.alpha;
-        const grad = ctx.createRadialGradient(p.x, p.y, 0.2, p.x, p.y, p.r * 3.8);
+        const alpha = dimmed ? p.alpha * 0.12 : p.alpha;
+        const grad = ctx.createRadialGradient(p.x, p.y, 0.1, p.x, p.y, p.r * 2.2);
         grad.addColorStop(0, p.mood.color);
         grad.addColorStop(1, 'rgba(0,0,0,0)');
         ctx.globalAlpha = alpha;
         ctx.fillStyle = grad;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r * 3.8, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, p.r * 2.2, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // 文章星核 + 悬停检测
-      let hit = null;
-      let bestD = 26;
-
+      // 收敛后的文章星核
       for (const c of cores) {
-        const sx = (c.x - camera.x) * camera.zoom + w / 2;
-        const sy = (c.y - camera.y) * camera.zoom + h / 2;
         const dimmed = filterKey !== 'all' && filterKey !== c.mood.key;
+        const isHovered = stateRef.current.hoveredId === c.id;
+        const pulse = 1 + Math.sin(t * 2.0 + c.phase) * 0.12;
+        const haloR = c.size * (isHovered ? 3.2 : 2.2) * pulse;
 
-        if (pointer.active && !dimmed) {
-          const d = Math.hypot(pointer.x - sx, pointer.y - sy);
-          if (d < bestD) {
-            bestD = d;
-            const ra = (((currentMap.raHours + c.x / 200) % 24) + 24) % 24;
-            const dec = clamp(currentMap.decDeg - c.y / 32, -90, 90);
-            hit = { ...c, sx, sy, coordText: formatCoords(ra, dec) };
-          }
-        }
-
-        const pulse = 1 + Math.sin(t * 2.2 + c.phase) * 0.18;
-        const glowR = c.size * 4.5 * pulse;
-        ctx.globalAlpha = dimmed ? 0.18 : 0.96;
-        const grad = ctx.createRadialGradient(c.x, c.y, 0.5, c.x, c.y, glowR);
+        ctx.globalAlpha = dimmed ? 0.18 : 0.78;
+        const grad = ctx.createRadialGradient(c.x, c.y, 0.3, c.x, c.y, haloR);
         grad.addColorStop(0, c.mood.core);
-        grad.addColorStop(0.3, c.mood.color);
+        grad.addColorStop(0.45, c.mood.color);
         grad.addColorStop(1, 'rgba(0,0,0,0)');
         ctx.fillStyle = grad;
         ctx.beginPath();
-        ctx.arc(c.x, c.y, glowR, 0, Math.PI * 2);
+        ctx.arc(c.x, c.y, haloR, 0, Math.PI * 2);
         ctx.fill();
 
-        if (stateRef.current.hoveredId === c.id) {
-          ctx.globalAlpha = 0.95;
-          ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = 1.4 / camera.zoom;
+        // 锐利小星核
+        ctx.globalAlpha = dimmed ? 0.25 : 0.95;
+        ctx.fillStyle = c.mood.core;
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, c.size * 0.55, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (isHovered) {
+          ctx.globalAlpha = 0.85;
+          ctx.strokeStyle = '#dce8ff';
+          ctx.lineWidth = 1.1 / camera.zoom;
           ctx.beginPath();
-          ctx.arc(c.x, c.y, c.size + 6, 0, Math.PI * 2);
+          ctx.arc(c.x, c.y, c.size + 6.5, 0, Math.PI * 2);
           ctx.stroke();
         }
       }
       ctx.restore();
 
-      const nextId = hit ? hit.id : null;
-      if (nextId !== stateRef.current.hoveredId) {
-        stateRef.current.hoveredId = nextId;
-        setHovered(hit);
-      } else if (hit) {
-        setHovered(hit);
+      const hit = pointer.active ? findNearestCoreAtScreen(pointer.x, pointer.y) : null;
+      const nextId = hit ? hit.core.id : null;
+      if (hit) {
+        const ra = (((currentMap.raHours + hit.core.x / 200) % 24) + 24) % 24;
+        const dec = clamp(currentMap.decDeg - hit.core.y / 32, -90, 90);
+        const payload = { ...hit.core, sx: hit.sx, sy: hit.sy, coordText: formatCoords(ra, dec) };
+        if (nextId !== stateRef.current.hoveredId) {
+          stateRef.current.hoveredId = nextId;
+          setHovered(payload);
+        } else {
+          setHovered((prev) => (prev ? { ...prev, sx: hit.sx, sy: hit.sy } : payload));
+        }
+      } else if (stateRef.current.hoveredId !== null) {
+        stateRef.current.hoveredId = null;
+        setHovered(null);
       }
 
       ctx.restore();
@@ -473,7 +491,6 @@ export default function MemoryGalaxyPage({ onExitToHome, activeMode = 'galaxy' }
     <div style={{ position: 'relative', width: '100vw', height: '100vh', overflow: 'hidden', background: '#020409', color: '#eef4ff' }}>
       <canvas ref={canvasRef} style={{ display: 'block', touchAction: 'none', cursor: hovered ? 'pointer' : 'grab' }} />
 
-      {/* 顶部控制栏 */}
       <div style={{ position: 'fixed', top: 16, left: 16, right: 16, display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', pointerEvents: 'none' }}>
         <div style={{ pointerEvents: 'auto', display: 'inline-flex', background: 'rgba(8,12,24,0.75)', backdropFilter: 'blur(12px)', border: '1px solid rgba(255,255,255,0.14)', borderRadius: 999, padding: 4 }}>
           <button
@@ -516,6 +533,79 @@ export default function MemoryGalaxyPage({ onExitToHome, activeMode = 'galaxy' }
         </div>
       </div>
 
-      {/* 底部情绪筛选与坐标信息 */}
       <div style={{ position: 'fixed', bottom: 16, left: 16, right: 16, display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', pointerEvents: 'none' }}>
-        <div style={{ pointerEvents: 'auto', display: 'inline-flex', gap: 6, flexWrap: 'wrap', background: 'rgba(8,12,24,0.75)', backdropFilter: 'blur(12px
+        <div style={{ pointerEvents: 'auto', display: 'inline-flex', gap: 6, flexWrap: 'wrap', background: 'rgba(8,12,24,0.75)', backdropFilter: 'blur(12px)', border: '1px solid rgba(255,255,255,0.13)', borderRadius: 999, padding: '6px 12px', fontSize: 12 }}>
+          <button type="button" onClick={() => setMoodFilter('all')} style={{ background: moodFilter === 'all' ? 'rgba(255,255,255,0.16)' : 'transparent', color: '#fff', border: 'none', borderRadius: 999, padding: '3px 9px', cursor: 'pointer' }}>
+            星核 ({loading ? '…' : entries.length})
+          </button>
+          {MOOD_PALETTE.map((m) => (
+            <button
+              key={m.key}
+              type="button"
+              onClick={() => setMoodFilter((prev) => (prev === m.key ? 'all' : m.key))}
+              style={{ background: moodFilter === m.key ? 'rgba(255,255,255,0.16)' : 'transparent', color: '#eef4ff', border: 'none', borderRadius: 999, padding: '3px 9px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+            >
+              <i style={{ width: 7, height: 7, borderRadius: '50%', background: m.color }} />
+              {m.label}
+            </button>
+          ))}
+        </div>
+        <div style={{ background: 'rgba(8,12,24,0.68)', borderRadius: 999, padding: '6px 12px', fontSize: 11, color: 'rgba(218,230,255,0.78)' }}>
+          {formatCoords(currentMap.raHours, currentMap.decDeg)} · 拖拽漫游 · 滚轮缩放
+        </div>
+      </div>
+
+      {hovered && !landedEntry && (
+        <div
+          style={{
+            position: 'fixed',
+            left: Math.min(hovered.sx + 14, window.innerWidth - 270),
+            top: Math.min(hovered.sy + 14, window.innerHeight - 96),
+            background: 'rgba(7, 11, 22, 0.9)',
+            backdropFilter: 'blur(10px)',
+            border: '1px solid rgba(255,255,255,0.18)',
+            borderRadius: 12,
+            padding: '9px 12px',
+            pointerEvents: 'none',
+            maxWidth: 260,
+          }}
+        >
+          <div style={{ fontSize: 13, fontWeight: 600 }}>{hovered.title || '未命名日记'}</div>
+          <div style={{ fontSize: 11, color: 'rgba(218,229,255,0.75)', marginTop: 2 }}>
+            {hovered.coordText} · {hovered.mood?.label}
+          </div>
+        </div>
+      )}
+
+      {landedEntry && (
+        <div
+          onClick={() => setLandedEntry(null)}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(3,5,12,0.72)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20, zIndex: 40 }}
+        >
+          <article onClick={(e) => e.stopPropagation()} style={{ width: 'min(620px, 100%)', maxHeight: '80vh', overflowY: 'auto', background: '#FAF7F2', color: '#2F261F', borderRadius: 18, padding: 24 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+              <div>
+                <div style={{ fontSize: 12, color: '#8A7E72' }}>{landedEntry.date_label || ''} · {landedEntry.mood?.label || '平静'}</div>
+                <h2 style={{ margin: '6px 0 0', fontSize: 22 }}>{landedEntry.title || '未命名日记'}</h2>
+              </div>
+              <button type="button" onClick={() => setLandedEntry(null)} style={{ background: 'transparent', border: '1px solid #DDD3C5', borderRadius: 8, padding: 6, cursor: 'pointer', color: '#3E3328' }}>
+                <X size={18} />
+              </button>
+            </div>
+            <div style={{ marginTop: 16, lineHeight: 1.8, fontSize: 15 }}>
+              <BodyBlocks text={landedEntry.body || landedEntry.excerpt || ''} />
+            </div>
+            <div style={{ marginTop: 22, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Link to={`/post/${entryKey(landedEntry)}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#4A3728', fontWeight: 600, fontSize: 13 }}>
+                打开独立文章页 <ArrowUpRight size={15} />
+              </Link>
+              <button type="button" onClick={() => setLandedEntry(null)} style={{ background: '#4A3728', color: '#fff', border: 'none', borderRadius: 8, padding: '8px 14px', fontSize: 13, cursor: 'pointer' }}>
+                继续遨游
+              </button>
+            </div>
+          </article>
+        </div>
+      )}
+    </div>
+  );
+}

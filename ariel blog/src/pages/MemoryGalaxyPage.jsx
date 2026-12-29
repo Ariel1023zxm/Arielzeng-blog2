@@ -34,13 +34,13 @@ function seedPlanet(e, i) {
   const h = hash(e.id || e.slug || e.title || i);
   // Stable, organic scatter with mild deterministic clustering. No prescribed arms/orbits.
   const angle = rand(h + 7) * Math.PI * 2;
-  const radius = 85 + Math.sqrt(rand(h + 13)) * 420;
+  const radius = 55 + Math.sqrt(rand(h + 13)) * 285;
   const clusterPull = 0.72 + rand(h + 19) * 0.56;
-  return { ...e, mood: moodOf(e), objects: objectsOf(e), x: Math.cos(angle) * radius * clusterPull, y: Math.sin(angle) * radius * .72 * clusterPull, r: 19 + rand(h + 23) * 12, spin: rand(h + 29) * Math.PI * 2, speed: .16 + rand(h + 31) * .2, seed: h };
+  return { ...e, mood: moodOf(e), objects: objectsOf(e), x: Math.cos(angle) * radius * clusterPull, y: Math.sin(angle) * radius * .72 * clusterPull, r: 29 + rand(h + 23) * 17, spin: rand(h + 29) * Math.PI * 2, speed: .16 + rand(h + 31) * .2, seed: h };
 }
 const CSS = `
 .universe{position:relative;height:100svh;min-height:620px;overflow:hidden;background:radial-gradient(ellipse at 48% 48%,#0b1b31 0%,#050d1b 48%,#020611 100%);color:#eaf2ff;font-family:var(--sans,Arial,sans-serif)}
-.universe canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}.universe canvas:active{cursor:grabbing}
+.universe canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:default}.universe canvas:active{cursor:grabbing}
 .u-head{position:absolute;z-index:2;top:0;left:0;right:0;padding:28px clamp(20px,4vw,54px);display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none}.u-head>*{pointer-events:auto}.u-kicker{font:10px monospace;letter-spacing:.2em;color:#8caed5}.u-title{font:400 clamp(26px,3vw,38px)/1.2 Georgia,serif;margin:9px 0 5px;color:#f0f6ff}.u-sub{font-size:12px;color:#91a7c2;margin:0}.u-btn{display:inline-flex;align-items:center;gap:8px;border:1px solid #29405d;background:#081528d9;color:#dceaff;padding:10px 13px;text-decoration:none;font-size:12px;cursor:pointer}.u-count{position:absolute;z-index:2;left:clamp(20px,4vw,54px);bottom:28px;color:#7892b2;font:11px monospace;letter-spacing:.1em}.u-zoom{position:absolute;z-index:2;right:24px;bottom:24px;display:flex;gap:6px;align-items:center}.u-zoom button{width:38px;height:38px;display:grid;place-items:center;background:#081528d9;border:1px solid #29405d;color:#dceaff}.u-zoom span{font:10px monospace;color:#91a7c2;min-width:38px;text-align:center}
 .u-panel-wrap{position:absolute;z-index:5;inset:0;display:flex;background:#02061180;backdrop-filter:blur(5px)}.u-panel{width:min(430px,100%);height:100%;overflow:auto;padding:30px clamp(22px,4vw,42px);background:linear-gradient(155deg,#0c1d34f5,#050d1bf7);border-right:1px solid #29415d;box-shadow:20px 0 80px #0008}.u-panel-top{display:flex;justify-content:space-between;align-items:center;color:#88a6ca;font:10px monospace;letter-spacing:.16em}.u-panel-top button{background:transparent;border:1px solid #29415d;color:#dceaff;width:36px;height:36px}.u-planet-preview{height:205px;display:grid;place-items:center;margin:20px 0 14px;position:relative}.u-planet-preview:before{content:'';position:absolute;width:190px;height:190px;border-radius:50%;background:var(--mood-glow);filter:blur(32px)}.u-planet-preview canvas{position:relative;width:190px;height:190px}.u-mood{font:10px monospace;letter-spacing:.16em;color:var(--mood)}.u-panel h2{font:400 28px/1.35 Georgia,serif;color:#f0f6ff;margin:12px 0}.u-date{font:11px monospace;color:#7892b2}.u-excerpt{font:16px/1.9 Georgia,serif;color:#c0d0e5;white-space:pre-wrap;margin:24px 0}.u-objects{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 24px}.u-object{padding:7px 10px;border:1px solid #29415d;border-radius:20px;color:#c9d9ec;font-size:12px}.u-read{display:inline-flex;gap:9px;align-items:center;background:#d7eaff;color:#071326;padding:12px 16px;text-decoration:none;font-size:13px}.u-empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:#9bb1cc;pointer-events:none}.u-empty strong{display:block;font:26px Georgia,serif;color:#e5efff;margin-bottom:10px}.u-empty p{font-size:12px;line-height:1.8;max-width:300px}
 @media(max-width:640px){.universe{min-height:560px}.u-head{padding:20px}.u-sub{max-width:220px;line-height:1.6}.u-head .u-btn span{display:none}.u-count{left:20px;bottom:22px}.u-zoom{right:16px;bottom:16px}.u-panel{width:100%;border-right:0}.u-planet-preview{height:180px}}
@@ -64,7 +64,7 @@ export default function MemoryGalaxyPage() {
   const navigate = useNavigate(); const canvasRef = useRef(null); const previewRef = useRef(null); const frameRef = useRef(0); const camera = useRef({ x: 0, y: 0, zoom: 1, targetZoom: 1 }); const drag = useRef(null); const [entries, setEntries] = useState([]); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [selected, setSelected] = useState(null); const [zoom, setZoom] = useState(1);
   useEffect(() => { let alive = true; fetchPublicEntries().then(data => { if (alive) setEntries(Array.isArray(data) ? data : []); }).catch(err => { if (alive) setError(err?.message || '读取公开文章失败'); }).finally(() => { if (alive) setLoading(false); }); return () => { alive = false; }; }, []);
   const planets = useMemo(() => entries.map(seedPlanet), [entries]);
-  const selectedPlanet = selected ? planets.find(p => String(p.id) === String(selected)) : null;
+  const selectedPlanet = selected ? planets.find(p => String(p.id ?? p.slug ?? p.title) === String(selected)) : null;
   const drawPreview = useCallback(() => { const c = previewRef.current; if (!c || !selectedPlanet) return; const ctx = c.getContext('2d'); ctx.clearRect(0,0,190,190); paintPlanet(ctx,95,95,66,selectedPlanet.mood,selectedPlanet.objects,performance.now()*.00025,true); }, [selectedPlanet]);
   useEffect(() => {
     let raf = 0;
@@ -75,17 +75,41 @@ export default function MemoryGalaxyPage() {
   useEffect(() => {
     const canvas = canvasRef.current; if (!canvas) return; const ctx = canvas.getContext('2d'); if (!ctx) return; let w=0,h=0,last=0,elapsed=0; const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const resize=()=>{ const dpr=Math.min(window.devicePixelRatio||1,1.6); w=canvas.clientWidth; h=canvas.clientHeight; canvas.width=Math.round(w*dpr); canvas.height=Math.round(h*dpr); ctx.setTransform(dpr,0,0,dpr,0,0); }; resize(); window.addEventListener('resize',resize);
-    const onDown=e=>{drag.current={x:e.clientX,y:e.clientY,cx:camera.current.x,cy:camera.current.y,moved:false};canvas.setPointerCapture?.(e.pointerId);};
-    const onMove=e=>{if(!drag.current)return;const dx=e.clientX-drag.current.x,dy=e.clientY-drag.current.y;if(Math.hypot(dx,dy)>5)drag.current.moved=true;camera.current.x=drag.current.cx-dx/camera.current.zoom;camera.current.y=drag.current.cy-dy/camera.current.zoom;};
-    const onUp=e=>{const d=drag.current;drag.current=null;if(!d||d.moved)return;const rect=canvas.getBoundingClientRect();const sx=e.clientX-rect.left,sy=e.clientY-rect.top;const cam=camera.current;const wx=(sx-w/2)/cam.zoom+cam.x,wy=(sy-h/2)/cam.zoom+cam.y;let best=null,bd=42/cam.zoom;planets.forEach(p=>{const dist=Math.hypot(wx-p.x,wy-p.y);if(dist<bd){best=p;bd=dist;}});if(best)setSelected(String(best.id));};
+    const onDown=e=>{
+      if(e.button!==undefined && e.button!==0)return;
+      drag.current={pointerId:e.pointerId,x:e.clientX,y:e.clientY,cx:camera.current.x,cy:camera.current.y,moved:false};
+      try{canvas.setPointerCapture(e.pointerId);}catch{}
+    };
+    const onMove=e=>{
+      const d=drag.current;if(!d || d.pointerId!==e.pointerId)return;
+      const dx=e.clientX-d.x,dy=e.clientY-d.y;
+      if(Math.hypot(dx,dy)>7)d.moved=true;
+      if(d.moved){camera.current.x=d.cx-dx/camera.current.zoom;camera.current.y=d.cy-dy/camera.current.zoom;}
+    };
+    const onUp=e=>{
+      const d=drag.current;if(!d || d.pointerId!==e.pointerId)return;drag.current=null;
+      if(d.moved)return;
+      const rect=canvas.getBoundingClientRect();
+      // Hit-test in the same CSS-pixel coordinate space used to draw the canvas.
+      const sx=e.clientX-rect.left,sy=e.clientY-rect.top,cam=camera.current;
+      let best=null,bestDistance=Infinity;
+      planets.forEach(p=>{
+        const px=(p.x-cam.x)*cam.zoom+w/2,py=(p.y-cam.y)*cam.zoom+h/2;
+        const hitRadius=Math.max(p.r*cam.zoom+15,34);
+        const distance=Math.hypot(sx-px,sy-py);
+        if(distance<=hitRadius && distance<bestDistance){best=p;bestDistance=distance;}
+      });
+      if(best)setSelected(String(best.id ?? best.slug ?? best.title));
+    };
+    const onCancel=e=>{if(drag.current?.pointerId===e.pointerId)drag.current=null;};
     const onWheel=e=>{e.preventDefault();camera.current.targetZoom=clamp(camera.current.targetZoom*(e.deltaY>0?.9:1.1),.45,2.5);setZoom(Number(camera.current.targetZoom.toFixed(2)));};
-    canvas.addEventListener('pointerdown',onDown);canvas.addEventListener('pointermove',onMove);canvas.addEventListener('pointerup',onUp);canvas.addEventListener('pointercancel',onUp);canvas.addEventListener('wheel',onWheel,{passive:false});
+    canvas.addEventListener('pointerdown',onDown);canvas.addEventListener('pointermove',onMove);canvas.addEventListener('pointerup',onUp);canvas.addEventListener('pointercancel',onCancel);canvas.addEventListener('wheel',onWheel,{passive:false});
     const render=ts=>{if(last)elapsed=Math.min((ts-last)/1000,.04);last=ts;if(!reduced)frameRef.current+=elapsed;const t=frameRef.current;ctx.clearRect(0,0,w,h);const cam=camera.current;cam.zoom+=(cam.targetZoom-cam.zoom)*.12;
       // Sparse depth stars are ambient navigation cues, not a pre-rendered galaxy backdrop.
-      for(let i=0;i<180;i++){const sx=((rand(i+501)*w*1.4-w*.2));const sy=((rand(i+901)*h*1.4-h*.2));ctx.fillStyle=`rgba(165,198,235,${.08+rand(i+1301)*.18})`;ctx.beginPath();ctx.arc(sx,sy,.35+rand(i+1701)*.65,0,Math.PI*2);ctx.fill();}
-      planets.forEach(p=>{const x=(p.x-cam.x)*cam.zoom+w/2,y=(p.y-cam.y)*cam.zoom+h/2,r=p.r*cam.zoom;if(x<-r*3||x>w+r*3||y<-r*3||y>h+r*3)return;paintPlanet(ctx,x,y,r,p.mood,p.objects,t*p.speed+p.spin,String(p.id)===selected);});
+      for(let i=0;i<95;i++){const sx=((rand(i+501)*w*1.4-w*.2));const sy=((rand(i+901)*h*1.4-h*.2));ctx.fillStyle=`rgba(165,198,235,${.035+rand(i+1301)*.09})`;ctx.beginPath();ctx.arc(sx,sy,.35+rand(i+1701)*.65,0,Math.PI*2);ctx.fill();}
+      planets.forEach(p=>{const x=(p.x-cam.x)*cam.zoom+w/2,y=(p.y-cam.y)*cam.zoom+h/2,r=p.r*cam.zoom;if(x<-r*3||x>w+r*3||y<-r*3||y>h+r*3)return;paintPlanet(ctx,x,y,r,p.mood,p.objects,t*p.speed+p.spin,String(p.id ?? p.slug ?? p.title)===selected);});
       if(!reduced)frameRef.current+=0;frameRef.current=t;frameId=requestAnimationFrame(render);};
-    let frameId=requestAnimationFrame(render);return()=>{cancelAnimationFrame(frameId);window.removeEventListener('resize',resize);canvas.removeEventListener('pointerdown',onDown);canvas.removeEventListener('pointermove',onMove);canvas.removeEventListener('pointerup',onUp);canvas.removeEventListener('pointercancel',onUp);canvas.removeEventListener('wheel',onWheel);};
+    let frameId=requestAnimationFrame(render);return()=>{cancelAnimationFrame(frameId);window.removeEventListener('resize',resize);canvas.removeEventListener('pointerdown',onDown);canvas.removeEventListener('pointermove',onMove);canvas.removeEventListener('pointerup',onUp);canvas.removeEventListener('pointercancel',onCancel);canvas.removeEventListener('wheel',onWheel);};
   },[planets,selected]);
   useEffect(()=>{const key=e=>{if(e.key==='Escape')setSelected(null);};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);},[]);
   const visibleDate = selectedPlanet ? dateOf(selectedPlanet) : '';

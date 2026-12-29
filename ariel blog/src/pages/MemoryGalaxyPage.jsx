@@ -16,36 +16,36 @@ const MOODS = [
   {
     key: 'all',
     label: '全部记忆',
-    color: '#D9C5A2',
-    glow: 'rgba(217,197,162,.28)',
+    color: '#B9E9FF',
+    glow: 'rgba(130,205,255,.30)',
     keywords: [],
   },
   {
     key: 'bright',
     label: '明亮',
-    color: '#E9BD75',
-    glow: 'rgba(233,189,117,.30)',
+    color: '#8FE4FF',
+    glow: 'rgba(103,213,255,.32)',
     keywords: ['开心', '快乐', '兴奋', '惊喜', '热爱', '期待', '幸福', '高兴', '成功', 'bright', 'joy'],
   },
   {
     key: 'quiet',
     label: '平静',
-    color: '#A8B9A2',
-    glow: 'rgba(168,185,162,.27)',
+    color: '#8EC9E8',
+    glow: 'rgba(104,176,222,.28)',
     keywords: ['平静', '日常', '生活', '散步', '治愈', '安静', '温柔', '松弛', 'quiet', 'calm'],
   },
   {
     key: 'blue',
     label: '低潮',
-    color: '#91A6B8',
-    glow: 'rgba(145,166,184,.28)',
+    color: '#899CEB',
+    glow: 'rgba(112,133,232,.30)',
     keywords: ['难过', '失落', '孤独', 'emo', '忧郁', '深夜', '遗憾', '疲惫', '焦虑', 'sad'],
   },
   {
     key: 'ember',
     label: '有棱角',
-    color: '#C98768',
-    glow: 'rgba(201,135,104,.28)',
+    color: '#B69BFF',
+    glow: 'rgba(157,126,255,.28)',
     keywords: ['吐槽', '生气', '愤怒', '烦', '崩溃', '不满', '争论', '反思', 'rant'],
   },
 ];
@@ -70,6 +70,13 @@ function randomFrom(seed) {
   return (value >>> 0) / 4294967295;
 }
 
+function gaussianFrom(seedA, seedB) {
+  // Box–Muller：用文章自己的稳定种子生成自然的二维分布，不依赖固定轨道。
+  const u = Math.max(randomFrom(seedA), 0.000001);
+  const v = randomFrom(seedB);
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(Math.PI * 2 * v);
+}
+
 function resolveMood(entry) {
   const source = `${entry.tag || ''} ${entry.title || ''} ${entry.excerpt || ''}`.toLowerCase();
   for (const mood of MOODS.slice(1)) {
@@ -90,44 +97,50 @@ function formatDate(entry) {
 }
 
 function makeStar(entry, index) {
-  // 每颗星的位置只由文章自身的稳定 ID 决定；新增文章不会让旧星星换位。
-  const seed = hashString(entry.id || entry.slug || entry.title || index);
-  const arm = Math.floor(randomFrom(seed + 11) * 3);
-  const radius = 34 + Math.sqrt(randomFrom(seed + 23)) * 520;
-  const armAngle = (Math.PI * 2 * arm) / 3;
-  const angleJitter = (randomFrom(seed + 29) - 0.5) * (0.22 + radius * 0.00042);
-  const angle = armAngle + radius * 0.0062 + angleJitter;
-  const radialJitter = 0.88 + randomFrom(seed + 37) * 0.24;
+  // 每颗记忆星的位置只由文章自身的稳定标识决定；新增文章不会让旧星星移动。
+  // 使用不规则的二维高斯散布，让星群自然聚集、疏密渐变，而不是沿预设旋臂或轨道排列。
+  const stableKey = entry.id || entry.slug || entry.key || entry.title || index;
+  const seed = hashString(stableKey);
   const mood = resolveMood(entry);
+  const gx = gaussianFrom(seed + 13, seed + 29);
+  const gy = gaussianFrom(seed + 41, seed + 67);
+  const phase = randomFrom(seed + 83) * Math.PI * 2;
+  const scale = 0.82 + randomFrom(seed + 97) * 0.34;
+  const x0 = gx * 205 * scale;
+  const y0 = gy * 142 * scale;
+  // 极轻微的非线性扰动打破机械椭圆感，但不形成可见的固定轨道。
+  const x = x0 + Math.sin(gy * 0.72 + phase) * 22 + Math.sin(gx * 0.31) * 9;
+  const y = y0 + Math.sin(gx * 0.58 + phase) * 15;
   const length = (entry.body || entry.excerpt || '').length;
   return {
     ...entry,
     mood,
-    x: Math.cos(angle) * radius * radialJitter,
-    y: Math.sin(angle) * radius * 0.64 * radialJitter,
-    size: clamp(2.0 + Math.sqrt(length) * 0.12, 2.2, 5.0),
-    phase: randomFrom(seed + 51) * Math.PI * 2,
-    twinkle: 0.55 + randomFrom(seed + 67) * 0.45,
+    x,
+    y,
+    size: clamp(1.45 + Math.sqrt(length) * 0.075, 1.7, 3.7),
+    phase,
+    twinkle: 0.58 + randomFrom(seed + 109) * 0.42,
+    flare: randomFrom(seed + 127) > 0.91,
     index,
   };
 }
 
 const styles = `
-.galaxy-page{--g-ink:#eee7dc;--g-muted:#aaa193;--g-line:rgba(226,213,193,.16);position:relative;width:100%;height:100svh;min-height:620px;overflow:hidden;background:#11110f;color:var(--g-ink);font-family:var(--sans,Arial,sans-serif);isolation:isolate}
+.galaxy-page{--g-ink:#eaf4ff;--g-muted:#8194ad;--g-line:rgba(151,190,226,.18);position:relative;width:100%;height:100svh;min-height:620px;overflow:hidden;background:#030711;color:var(--g-ink);font-family:var(--sans,Arial,sans-serif);isolation:isolate}
 .galaxy-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}.galaxy-canvas:active{cursor:grabbing}
-.galaxy-vignette{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 48%,transparent 25%,rgba(10,10,9,.18) 68%,rgba(10,10,9,.72) 100%);z-index:1}
-.galaxy-top{position:absolute;z-index:3;top:0;left:0;right:0;display:flex;align-items:flex-start;justify-content:space-between;gap:20px;padding:clamp(20px,4vw,46px) clamp(20px,5vw,64px);pointer-events:none}
-.galaxy-brand,.galaxy-actions{pointer-events:auto}.galaxy-kicker{font:10px/1.4 var(--mono,monospace);letter-spacing:.2em;color:#b99a73;text-transform:uppercase}.galaxy-title{font-family:var(--serif,Georgia,serif);font-weight:400;font-size:clamp(27px,4vw,43px);letter-spacing:.035em;line-height:1.2;margin:10px 0 8px;color:#f1e9dc}.galaxy-subtitle{font-size:13px;color:#b7ad9e;letter-spacing:.04em;margin:0;max-width:340px}.galaxy-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
-.galaxy-quiet-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:0 15px;border:1px solid rgba(222,207,183,.25);color:#e4dacb;background:rgba(23,22,19,.54);font-size:12px;letter-spacing:.04em;text-decoration:none;backdrop-filter:blur(8px);transition:border-color .2s,background .2s}.galaxy-quiet-btn:hover{border-color:rgba(216,178,127,.65);background:rgba(38,32,25,.78)}
-.galaxy-toolbar{position:absolute;z-index:3;left:clamp(20px,5vw,64px);bottom:clamp(24px,5vh,48px);display:flex;flex-direction:column;gap:16px;max-width:min(580px,calc(100vw - 40px))}.galaxy-filter-label{font:10px/1.4 var(--mono,monospace);letter-spacing:.18em;color:#9c9284;text-transform:uppercase;margin-bottom:2px}.galaxy-filters{display:flex;flex-wrap:wrap;gap:7px}.galaxy-chip{min-height:34px;padding:0 12px;border:1px solid rgba(220,207,187,.19);background:rgba(22,22,20,.62);color:#bfb6a8;font-size:12px;cursor:pointer;transition:all .18s}.galaxy-chip:hover,.galaxy-chip[aria-pressed=true]{border-color:var(--chip-color,#d9c5a2);color:#f2e7d6;background:rgba(44,39,32,.78)}.galaxy-chip-dot{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:7px;background:var(--chip-color,#d9c5a2);vertical-align:1px;box-shadow:0 0 9px var(--chip-glow)}
-.galaxy-count{font:11px/1.5 var(--mono,monospace);letter-spacing:.1em;color:#958c7e}.galaxy-count strong{font-weight:500;color:#e5d8c5}.galaxy-hint{font-size:11px;color:#837c70;letter-spacing:.04em;margin-top:0}
-.galaxy-zoom{position:absolute;z-index:3;right:clamp(20px,5vw,64px);bottom:clamp(24px,5vh,48px);display:flex;align-items:center;gap:5px}.galaxy-zoom button{width:38px;height:38px;border:1px solid rgba(220,207,187,.18);background:rgba(22,22,20,.58);color:#d8cebf;display:grid;place-items:center;cursor:pointer}.galaxy-zoom button:hover{border-color:#b99a73;color:#f4e4cb}.galaxy-zoom span{font:10px var(--mono,monospace);color:#a49a8b;min-width:42px;text-align:center}
-.galaxy-hover{position:absolute;z-index:4;pointer-events:none;max-width:220px;padding:10px 13px;border:1px solid rgba(223,206,178,.24);background:rgba(20,19,17,.88);backdrop-filter:blur(10px);box-shadow:0 10px 40px rgba(0,0,0,.2)}.galaxy-hover small{display:block;font:9px var(--mono,monospace);letter-spacing:.12em;color:#b99a73;margin-bottom:4px}.galaxy-hover strong{display:block;font-family:var(--serif,Georgia,serif);font-weight:400;font-size:15px;line-height:1.45;color:#f0e7d9}
-.galaxy-panel-backdrop{position:absolute;z-index:5;inset:0;background:rgba(5,5,4,.42);backdrop-filter:blur(3px);display:flex;justify-content:flex-end}.galaxy-panel{width:min(470px,100%);height:100%;overflow:auto;background:#1c1b18;border-left:1px solid rgba(223,206,178,.2);padding:clamp(24px,4vw,42px);box-shadow:-24px 0 80px rgba(0,0,0,.24);animation:galaxy-panel-in .24s ease-out}.galaxy-panel-close{display:flex;justify-content:space-between;align-items:center;color:#a79d8e;font:10px var(--mono,monospace);letter-spacing:.14em}.galaxy-panel-close button{width:38px;height:38px;display:grid;place-items:center;border:1px solid var(--g-line);color:#e8dece}.galaxy-panel-mood{display:flex;align-items:center;gap:8px;margin-top:54px;color:#c5a77e;font:10px var(--mono,monospace);letter-spacing:.15em}.galaxy-panel-mood i{width:7px;height:7px;border-radius:50%;background:var(--mood);box-shadow:0 0 12px var(--mood)}.galaxy-panel h2{font-family:var(--serif,Georgia,serif);font-size:clamp(27px,4vw,35px);font-weight:400;line-height:1.35;margin:16px 0;color:#f0e7da}.galaxy-panel-date{font:11px var(--mono,monospace);letter-spacing:.08em;color:#958b7c}.galaxy-panel-excerpt{font-family:var(--serif,Georgia,serif);font-size:18px;line-height:1.9;color:#c9bdab;margin:30px 0 26px;white-space:pre-wrap}.galaxy-panel-rule{height:1px;background:var(--g-line);margin:28px 0}.galaxy-panel-read{display:inline-flex;align-items:center;gap:10px;min-height:46px;padding:0 17px;background:#b9875e;color:#17130f;text-decoration:none;font-size:13px}.galaxy-panel-read:hover{background:#d0a477}.galaxy-panel-note{font-size:11px;line-height:1.8;color:#81796d;margin-top:18px}
-.galaxy-loading,.galaxy-error{position:absolute;inset:0;z-index:6;display:grid;place-items:center;background:#11110f;color:#d5c8b5;text-align:center;padding:24px}.galaxy-loading p,.galaxy-error p{font-family:var(--serif,Georgia,serif);font-size:19px;font-weight:400}.galaxy-error button{margin-top:12px;color:#d2a477;text-decoration:underline;text-underline-offset:4px}
+.galaxy-vignette{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 48%,transparent 42%,rgba(0,3,10,.18) 76%,rgba(0,2,8,.55) 100%);z-index:1}
+.galaxy-top{position:absolute;z-index:3;top:0;left:0;right:0;display:flex;align-items:flex-start;justify-content:space-between;gap:20px;padding:clamp(22px,4vw,48px) clamp(20px,5vw,66px);pointer-events:none}
+.galaxy-brand,.galaxy-actions{pointer-events:auto}.galaxy-kicker{font:10px/1.4 var(--mono,monospace);letter-spacing:.22em;color:#668eb7;text-transform:uppercase}.galaxy-title{font-family:var(--serif,Georgia,serif);font-weight:400;font-size:clamp(28px,4vw,44px);letter-spacing:.045em;line-height:1.2;margin:10px 0 8px;color:#edf6ff}.galaxy-subtitle{font-size:13px;color:#93a9c1;letter-spacing:.04em;margin:0;max-width:350px}.galaxy-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+.galaxy-quiet-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:0 15px;border:1px solid rgba(151,190,226,.23);color:#d6e8f8;background:rgba(5,13,27,.58);font-size:12px;letter-spacing:.04em;text-decoration:none;backdrop-filter:blur(10px);transition:border-color .2s,background .2s}.galaxy-quiet-btn:hover{border-color:rgba(126,190,238,.65);background:rgba(9,24,43,.82)}
+.galaxy-toolbar{position:absolute;z-index:3;left:clamp(20px,5vw,66px);bottom:clamp(22px,4.5vh,46px);display:flex;flex-direction:column;gap:14px;max-width:min(640px,calc(100vw - 40px))}.galaxy-filter-label{font:10px/1.4 var(--mono,monospace);letter-spacing:.2em;color:#7189a5;text-transform:uppercase;margin-bottom:8px}.galaxy-filters{display:flex;flex-wrap:wrap;gap:7px}.galaxy-chip{min-height:35px;padding:0 12px;border:1px solid rgba(132,166,202,.2);border-radius:2px;background:rgba(4,12,25,.72);color:#9eb2c9;font-size:12px;cursor:pointer;transition:all .18s}.galaxy-chip:hover,.galaxy-chip[aria-pressed=true]{border-color:var(--chip-color,#9bdcff);color:#edf7ff;background:rgba(12,29,49,.88)}.galaxy-chip-dot{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:7px;background:var(--chip-color,#9bdcff);vertical-align:1px;box-shadow:0 0 9px var(--chip-glow)}
+.galaxy-count{font:10px/1.5 var(--mono,monospace);letter-spacing:.13em;color:#71859e}.galaxy-count strong{font-weight:500;color:#d9eaff}.galaxy-hint{font-size:11px;color:#657a94;letter-spacing:.035em;margin-top:0}
+.galaxy-zoom{position:absolute;z-index:3;right:clamp(20px,5vw,66px);bottom:clamp(22px,4.5vh,46px);display:flex;align-items:center;gap:5px}.galaxy-zoom button{width:38px;height:38px;border:1px solid rgba(132,166,202,.2);border-radius:2px;background:rgba(4,12,25,.72);color:#c5d9ed;display:grid;place-items:center;cursor:pointer;transition:all .18s}.galaxy-zoom button:hover{border-color:#75b9eb;color:#fff;background:rgba(10,27,47,.9)}.galaxy-zoom span{font:10px var(--mono,monospace);color:#8da4bd;min-width:42px;text-align:center}
+.galaxy-hover{position:absolute;z-index:4;pointer-events:none;max-width:230px;padding:11px 14px;border:1px solid rgba(139,184,224,.25);background:rgba(3,10,22,.92);backdrop-filter:blur(12px);box-shadow:0 12px 42px rgba(0,0,0,.35)}.galaxy-hover small{display:block;font:9px var(--mono,monospace);letter-spacing:.12em;color:#83b9e4;margin-bottom:5px}.galaxy-hover strong{display:block;font-family:var(--serif,Georgia,serif);font-weight:400;font-size:15px;line-height:1.45;color:#edf6ff}
+.galaxy-panel-backdrop{position:absolute;z-index:5;inset:0;background:rgba(0,4,12,.58);backdrop-filter:blur(5px);display:flex;justify-content:flex-end}.galaxy-panel{width:min(470px,100%);height:100%;overflow:auto;background:#071222;border-left:1px solid rgba(139,184,224,.2);padding:clamp(24px,4vw,42px);box-shadow:-24px 0 80px rgba(0,0,0,.38);animation:galaxy-panel-in .24s ease-out}.galaxy-panel-close{display:flex;justify-content:space-between;align-items:center;color:#7f98b4;font:10px var(--mono,monospace);letter-spacing:.14em}.galaxy-panel-close button{width:38px;height:38px;display:grid;place-items:center;border:1px solid var(--g-line);color:#dcecff;background:transparent}.galaxy-panel-mood{display:flex;align-items:center;gap:8px;margin-top:54px;color:#91c9ee;font:10px var(--mono,monospace);letter-spacing:.15em}.galaxy-panel-mood i{width:7px;height:7px;border-radius:50%;background:var(--mood);box-shadow:0 0 12px var(--mood)}.galaxy-panel h2{font-family:var(--serif,Georgia,serif);font-size:clamp(27px,4vw,35px);font-weight:400;line-height:1.35;margin:16px 0;color:#eff7ff}.galaxy-panel-date{font:11px var(--mono,monospace);letter-spacing:.08em;color:#7890aa}.galaxy-panel-excerpt{font-family:var(--serif,Georgia,serif);font-size:18px;line-height:1.9;color:#b8cce0;margin:30px 0 26px;white-space:pre-wrap}.galaxy-panel-rule{height:1px;background:var(--g-line);margin:28px 0}.galaxy-panel-read{display:inline-flex;align-items:center;gap:10px;min-height:46px;padding:0 17px;background:#9bdcff;color:#061322;text-decoration:none;font-size:13px;transition:background .2s}.galaxy-panel-read:hover{background:#c4edff}.galaxy-panel-note{font-size:11px;line-height:1.8;color:#71869e;margin-top:18px}
+.galaxy-loading,.galaxy-error{position:absolute;inset:0;z-index:6;display:grid;place-items:center;background:#030711;color:#c9def1;text-align:center;padding:24px}.galaxy-loading p,.galaxy-error p{font-family:var(--serif,Georgia,serif);font-size:19px;font-weight:400}.galaxy-error button{margin-top:12px;color:#8fcdf4;text-decoration:underline;text-underline-offset:4px}
 @keyframes galaxy-panel-in{from{transform:translateX(18px);opacity:.6}to{transform:translateX(0);opacity:1}}
-@media(max-width:640px){.galaxy-page{min-height:560px}.galaxy-top{padding:22px 20px}.galaxy-title{font-size:30px}.galaxy-subtitle{font-size:12px;max-width:230px}.galaxy-actions{gap:6px}.galaxy-quiet-btn{min-height:38px;padding:0 10px;font-size:11px}.galaxy-actions .galaxy-home-label{display:none}.galaxy-toolbar{bottom:26px;left:20px;right:20px;max-width:none;gap:12px}.galaxy-filters{gap:6px}.galaxy-chip{min-height:32px;padding:0 9px;font-size:11px}.galaxy-zoom{right:20px;bottom:118px}.galaxy-zoom button{width:34px;height:34px}.galaxy-hint{max-width:260px;line-height:1.6}.galaxy-panel{width:100%;border-left:0}.galaxy-panel-mood{margin-top:38px}}
-@media(prefers-reduced-motion:reduce){.galaxy-panel{animation:none}.galaxy-quiet-btn,.galaxy-chip{transition:none}}
+@media(max-width:640px){.galaxy-page{min-height:560px}.galaxy-top{padding:22px 18px}.galaxy-title{font-size:30px}.galaxy-subtitle{font-size:12px;max-width:230px}.galaxy-actions{gap:6px}.galaxy-quiet-btn{min-height:38px;padding:0 10px;font-size:11px}.galaxy-actions .galaxy-home-label{display:none}.galaxy-toolbar{bottom:22px;left:18px;right:18px;max-width:none;gap:10px}.galaxy-filter-label{margin-bottom:6px}.galaxy-filters{gap:6px;flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}.galaxy-filters::-webkit-scrollbar{display:none}.galaxy-chip{flex:0 0 auto;min-height:33px;padding:0 10px;font-size:11px}.galaxy-zoom{right:18px;top:112px;bottom:auto}.galaxy-zoom button{width:34px;height:34px}.galaxy-hint{max-width:270px;line-height:1.6}.galaxy-panel{width:100%;border-left:0}.galaxy-panel-mood{margin-top:38px}}
+@media(prefers-reduced-motion:reduce){.galaxy-panel{animation:none}.galaxy-quiet-btn,.galaxy-chip,.galaxy-zoom button{transition:none}}
 `;
 
 export default function MemoryGalaxyPage({ onExitToHome }) {
@@ -203,17 +216,6 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
     let lastFrame = 0;
     let time = 0;
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const background = Array.from({ length: 300 }, (_, index) => {
-      const seed = index + 8100;
-      return {
-        x: (randomFrom(seed + 1) - .5) * 1900,
-        y: (randomFrom(seed + 2) - .5) * 1300,
-        r: .35 + randomFrom(seed + 3) * .85,
-        alpha: .12 + randomFrom(seed + 4) * .42,
-        phase: randomFrom(seed + 5) * Math.PI * 2,
-      };
-    });
-
     const resize = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 1.6);
       width = window.innerWidth;
@@ -303,13 +305,9 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
       camera.zoom += (camera.targetZoom - camera.zoom) * .1;
 
       ctx.clearRect(0, 0, width, height);
-      ctx.fillStyle = '#11100e';
-      ctx.fillRect(0, 0, width, height);
-      const bg = ctx.createRadialGradient(width * .51, height * .48, 20, width * .51, height * .48, Math.max(width, height) * .72);
-      bg.addColorStop(0, '#29231b');
-      bg.addColorStop(.55, '#191713');
-      bg.addColorStop(1, '#100f0d');
-      ctx.fillStyle = bg;
+      // 纯净的深空蓝黑底色；不铺固定银河图、不预画背景星点。
+      // 画面中每一颗可见星体都来自一篇真实的公开文章。
+      ctx.fillStyle = '#030711';
       ctx.fillRect(0, 0, width, height);
 
       ctx.save();
@@ -317,79 +315,42 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
       ctx.scale(camera.zoom, camera.zoom);
       ctx.translate(-camera.x, -camera.y);
 
-      // 中心星核与三条柔和旋臂：四类情绪共同组成同一个完整星系。
-      const core = ctx.createRadialGradient(0, 0, 2, 0, 0, 230);
-      core.addColorStop(0, 'rgba(220,181,126,.14)');
-      core.addColorStop(.28, 'rgba(174,137,94,.07)');
-      core.addColorStop(1, 'rgba(174,137,94,0)');
-      ctx.fillStyle = core;
-      ctx.beginPath();
-      ctx.arc(0, 0, 230, 0, Math.PI * 2);
-      ctx.fill();
-
-      for (let arm = 0; arm < 3; arm += 1) {
-        ctx.beginPath();
-        for (let step = 0; step <= 90; step += 1) {
-          const radius = 24 + step * 6.0;
-          const angle = (Math.PI * 2 * arm) / 3 + radius * 0.0062;
-          const x = Math.cos(angle) * radius;
-          const y = Math.sin(angle) * radius * 0.64;
-          if (step === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        }
-        ctx.strokeStyle = 'rgba(190,151,108,.075)';
-        ctx.lineWidth = 26;
-        ctx.lineCap = 'round';
-        ctx.shadowColor = 'rgba(190,151,108,.08)';
-        ctx.shadowBlur = 24;
-        ctx.stroke();
-        ctx.shadowBlur = 0;
-      }
-
-      // 极淡的星云尘埃，不绘制网格，给星体留下呼吸空间。
-      for (let i = 0; i < 5; i += 1) {
-        const x = Math.cos(i * 1.7) * 90;
-        const y = Math.sin(i * 1.7) * 55;
-        const haze = ctx.createRadialGradient(x, y, 4, x, y, 300 + i * 28);
-        haze.addColorStop(0, 'rgba(164,126,83,.045)');
-        haze.addColorStop(1, 'rgba(164,126,83,0)');
-        ctx.fillStyle = haze;
-        ctx.beginPath();
-        ctx.arc(x, y, 300 + i * 28, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      for (const star of background) {
-        const pulse = reducedMotion ? 1 : .72 + Math.sin(time * 1.2 + star.phase) * .28;
-        ctx.globalAlpha = star.alpha * pulse;
-        ctx.fillStyle = '#e7d8bd';
-        ctx.beginPath();
-        ctx.arc(star.x, star.y, star.r, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
       for (const star of visibleStars) {
-        const pulse = reducedMotion ? 1 : 1 + Math.sin(time * 1.6 + star.phase) * .12;
+        const pulse = reducedMotion ? 1 : 1 + Math.sin(time * 1.35 + star.phase) * .11;
         const radius = star.size * pulse;
-        const glow = ctx.createRadialGradient(star.x, star.y, 0, star.x, star.y, radius * 5.2);
-        glow.addColorStop(0, star.mood.color);
-        glow.addColorStop(.2, star.mood.glow);
+        // 星晕紧贴真实文章星点；文章越多，重叠的微光越自然地形成星群。
+        const glow = ctx.createRadialGradient(star.x, star.y, 0, star.x, star.y, radius * (star.flare ? 8.5 : 6.2));
+        glow.addColorStop(0, 'rgba(236,250,255,.98)');
+        glow.addColorStop(.12, star.mood.color);
+        glow.addColorStop(.36, star.mood.glow);
         glow.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.globalAlpha = .9;
+        ctx.globalAlpha = star.twinkle * .88;
         ctx.fillStyle = glow;
         ctx.beginPath();
-        ctx.arc(star.x, star.y, radius * 5.2, 0, Math.PI * 2);
+        ctx.arc(star.x, star.y, radius * (star.flare ? 8.5 : 6.2), 0, Math.PI * 2);
         ctx.fill();
         ctx.globalAlpha = 1;
-        ctx.fillStyle = star.mood.color;
+        ctx.fillStyle = '#eaf8ff';
         ctx.beginPath();
-        ctx.arc(star.x, star.y, radius * .72, 0, Math.PI * 2);
+        ctx.arc(star.x, star.y, radius * .58, 0, Math.PI * 2);
         ctx.fill();
+        if (star.flare) {
+          ctx.globalAlpha = .48;
+          ctx.strokeStyle = star.mood.color;
+          ctx.lineWidth = .55 / camera.zoom;
+          ctx.beginPath();
+          ctx.moveTo(star.x - radius * 2.5, star.y);
+          ctx.lineTo(star.x + radius * 2.5, star.y);
+          ctx.moveTo(star.x, star.y - radius * 2.5);
+          ctx.lineTo(star.x, star.y + radius * 2.5);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
         if (hoverIdRef.current === star.id) {
-          ctx.strokeStyle = 'rgba(245,226,194,.78)';
+          ctx.strokeStyle = 'rgba(206,239,255,.82)';
           ctx.lineWidth = 1 / camera.zoom;
           ctx.beginPath();
-          ctx.arc(star.x, star.y, radius * 3.1, 0, Math.PI * 2);
+          ctx.arc(star.x, star.y, radius * 3.4, 0, Math.PI * 2);
           ctx.stroke();
         }
       }
@@ -442,7 +403,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
         <div className="galaxy-brand">
           <div className="galaxy-kicker">A PERSONAL MEMORY UNIVERSE</div>
           <h1 className="galaxy-title">情绪星云图</h1>
-          <p className="galaxy-subtitle">每一颗星，都是某个时刻真实存在过的我。</p>
+          <p className="galaxy-subtitle">每一颗星，都来自一段真实写下的记忆。</p>
         </div>
         <div className="galaxy-actions">
           <button type="button" className="galaxy-quiet-btn" onClick={exitToBlog}>
@@ -453,7 +414,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
 
       <section className="galaxy-toolbar" aria-label="星云筛选">
         <div>
-          <div className="galaxy-filter-label">MOOD CONSTELLATIONS</div>
+          <div className="galaxy-filter-label">MEMORIES IN THE UNIVERSE</div>
           <div className="galaxy-filters">
             {MOODS.map((mood) => (
               <button
@@ -471,7 +432,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
           </div>
         </div>
         <div className="galaxy-count"><strong>{visibleStars.length}</strong> / {stars.length} MEMORIES</div>
-        <div className="galaxy-hint">拖动星空探索 · 滚轮缩放 · 点击星星，重新打开那段记忆</div>
+        <div className="galaxy-hint">拖动探索 · 滚轮缩放 · 每颗星都对应一篇真实文章</div>
       </section>
 
       <div className="galaxy-zoom" aria-label="缩放控制">
@@ -510,7 +471,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
 
       {loading && <div className="galaxy-loading"><div><Sparkles size={22} strokeWidth={1.2} /><p>正在整理记忆星图……</p></div></div>}
       {!loading && loadError && <div className="galaxy-error"><div><p>星云暂时没有回应。</p><span>{loadError}</span><br /><button type="button" onClick={() => window.location.reload()}>重新尝试</button></div></div>}
-      {!loading && !loadError && stars.length === 0 && <div className="galaxy-error"><div><p>这里还没有星星。</p><span>当你在普通 Blog 发布公开文章，它们就会慢慢聚集在这里。</span></div></div>}
+      {!loading && !loadError && stars.length === 0 && <div className="galaxy-error"><div><p>宇宙还在等待第一颗星。</p><span>每发布一篇公开文章，这里就会多一颗属于你的记忆星。</span></div></div>}
     </main>
   );
 }

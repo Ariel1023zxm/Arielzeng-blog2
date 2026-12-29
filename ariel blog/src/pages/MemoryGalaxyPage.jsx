@@ -18,10 +18,10 @@ const rand = (n) => {
 };
 
 const PALETTES = [
-  { key: 'bright', label: '明亮', color: '#ff9fc9', light: '#ffe8f2', deep: '#3b1631', words: ['开心', '快乐', '高兴', '幸福', '惊喜', '兴奋', '喜欢', '爱', 'bright', 'joy', 'happy'], tint: 'rgba(255,132,188,.18)' },
-  { key: 'calm', label: '平静', color: '#78d9bd', light: '#dcfff3', deep: '#0e2c33', words: ['平静', '安静', '散步', '温柔', '治愈', '生活', '日常', '自然', 'calm', 'quiet'], tint: 'rgba(92,216,184,.16)' },
-  { key: 'low', label: '低潮', color: '#779dff', light: '#e1eaff', deep: '#121d3d', words: ['难过', '失落', '孤独', '忧郁', '遗憾', '疲惫', '焦虑', '伤心', 'sad', 'blue'], tint: 'rgba(104,142,255,.18)' },
-  { key: 'edge', label: '有棱角', color: '#b18aff', light: '#efe5ff', deep: '#24143d', words: ['生气', '愤怒', '吐槽', '烦', '崩溃', '不满', '反思', '争论', 'angry'], tint: 'rgba(177,138,255,.17)' },
+  { key: 'bright', label: '明亮', color: '#ff9fc9', light: '#ffe8f2', deep: '#3b1631', words: ['开心', '快乐', '高兴', '幸福', '惊喜', '兴奋', '喜欢', '爱', 'bright', 'joy', 'happy'], tint: 'rgba(255,132,188,.14)' },
+  { key: 'calm', label: '平静', color: '#78d9bd', light: '#dcfff3', deep: '#0e2c33', words: ['平静', '安静', '散步', '温柔', '治愈', '生活', '日常', '自然', 'calm', 'quiet'], tint: 'rgba(92,216,184,.12)' },
+  { key: 'low', label: '低潮', color: '#779dff', light: '#e1eaff', deep: '#121d3d', words: ['难过', '失落', '孤独', '忧郁', '遗憾', '疲惫', '焦虑', '伤心', 'sad', 'blue'], tint: 'rgba(104,142,255,.14)' },
+  { key: 'edge', label: '有棱角', color: '#b18aff', light: '#efe5ff', deep: '#24143d', words: ['生气', '愤怒', '吐槽', '烦', '崩溃', '不满', '反思', '争论', 'angry'], tint: 'rgba(177,138,255,.13)' },
 ];
 
 const OBJECTS = [
@@ -80,11 +80,12 @@ function seedPlanet(e, i) {
     spin: rand(h + 29) * Math.PI * 2,
     speed: 0.14 + rand(h + 31) * 0.18,
     tilt: (rand(h + 37) - 0.5) * 0.55,
+    phase: rand(h + 41) * Math.PI * 2,
     seed: h,
   };
 }
 
-/** 离屏预渲染细腻云气层（无硬边折线与椭圆拼图） */
+/** 离屏微尘沉淀层：仅保留紧贴星球周边的克制光晕，不盖满整屏 */
 function buildNebulaDeposit(planets) {
   if (!planets.length) return null;
   const size = 1600;
@@ -94,38 +95,23 @@ function buildNebulaDeposit(planets) {
   const ctx = off.getContext('2d');
   ctx.save();
   ctx.translate(size / 2, size / 2);
-
   ctx.globalCompositeOperation = 'lighter';
+
   planets.forEach((p, idx) => {
-    const layers = 3;
-    for (let l = 0; l < layers; l += 1) {
+    for (let l = 0; l < 2; l += 1) {
       const a = rand(p.seed + l * 19 + idx) * Math.PI * 2;
-      const dist = (l * 0.55) * p.r;
+      const dist = l * 0.35 * p.r;
       const cx = p.x + Math.cos(a) * dist;
       const cy = p.y + Math.sin(a) * dist * 0.75;
-      const rad = 85 + p.r * (2.2 + l * 0.85);
-      const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, rad);
+      const rad = 26 + p.r * (0.9 + l * 0.25);
+      const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, rad);
       g.addColorStop(0, p.mood.tint);
-      g.addColorStop(0.48, 'rgba(62, 118, 210, 0.045)');
       g.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(cx, cy, rad, 0, Math.PI * 2);
       ctx.fill();
     }
-  });
-
-  // 暗尘丝带，制造深空纵深
-  ctx.globalCompositeOperation = 'source-over';
-  planets.forEach((p, idx) => {
-    if (idx % 2 !== 0) return;
-    const g = ctx.createRadialGradient(p.x - 14, p.y + 8, 2, p.x - 14, p.y + 8, p.r * 2.6);
-    g.addColorStop(0, 'rgba(2, 5, 13, 0.14)');
-    g.addColorStop(1, 'rgba(2, 5, 13, 0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(p.x - 14, p.y + 8, p.r * 2.6, 0, Math.PI * 2);
-    ctx.fill();
   });
 
   ctx.restore();
@@ -154,17 +140,17 @@ function paintPlanet(ctx, x, y, radius, mood, objects, spin, selected = false, d
   ctx.translate(x, y);
   ctx.globalAlpha = dimmed ? 0.24 : 1;
 
-  // 1. 大气层外围散射（无硬边描边）
-  const atmo = ctx.createRadialGradient(0, 0, radius * 0.72, 0, 0, radius * 2.35);
-  atmo.addColorStop(0, `${mood.color}44`);
-  atmo.addColorStop(0.5, `${mood.color}14`);
+  // 1. 大气层外围散射
+  const atmo = ctx.createRadialGradient(0, 0, radius * 0.72, 0, 0, radius * 1.9);
+  atmo.addColorStop(0, `${mood.color}38`);
+  atmo.addColorStop(0.55, `${mood.color}10`);
   atmo.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = atmo;
   ctx.beginPath();
-  ctx.arc(0, 0, radius * 2.35, 0, Math.PI * 2);
+  ctx.arc(0, 0, radius * 1.9, 0, Math.PI * 2);
   ctx.fill();
 
-  // 2. 球体内部流体云带（替代拼图式椭圆）
+  // 2. 球体内部流体云带
   ctx.save();
   ctx.beginPath();
   ctx.arc(0, 0, radius, 0, Math.PI * 2);
@@ -200,7 +186,7 @@ function paintPlanet(ctx, x, y, radius, mood, objects, spin, selected = false, d
   }
   ctx.restore();
 
-  // 3. 极微弱星标光点（代表意象，不贴大号 emoji 破坏质感）
+  // 3. 极微弱星标光点
   const moteCount = Math.min(objects.length, 4);
   for (let i = 0; i < moteCount; i += 1) {
     const a = spin * 0.9 + (i * Math.PI * 2) / moteCount;
@@ -409,7 +395,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
         ctx.translate(w / 2, h / 2);
         ctx.scale(cam.zoom, cam.zoom);
         ctx.translate(-cam.x, -cam.y);
-        ctx.globalAlpha = clamp(0.28 + planets.length / 24, 0.28, 0.96);
+        ctx.globalAlpha = clamp(0.06 + planets.length / 80, 0.06, 0.24);
         ctx.drawImage(deposit, -deposit.width / 2, -deposit.height / 2);
         ctx.restore();
       }

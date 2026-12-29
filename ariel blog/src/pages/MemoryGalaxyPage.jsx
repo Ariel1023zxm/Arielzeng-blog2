@@ -1,477 +1,99 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import {
-  ArrowLeft,
-  ArrowUpRight,
-  BookOpen,
-  Compass,
-  Sparkles,
-  X,
-  ZoomIn,
-  ZoomOut,
-} from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { ArrowLeft, ArrowUpRight, BookOpen, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { entryKey, fetchPublicEntries } from '../lib/data';
 
-const MOODS = [
-  {
-    key: 'all',
-    label: '全部记忆',
-    color: '#B9E9FF',
-    glow: 'rgba(130,205,255,.30)',
-    keywords: [],
-  },
-  {
-    key: 'bright',
-    label: '明亮',
-    color: '#8FE4FF',
-    glow: 'rgba(103,213,255,.32)',
-    keywords: ['开心', '快乐', '兴奋', '惊喜', '热爱', '期待', '幸福', '高兴', '成功', 'bright', 'joy'],
-  },
-  {
-    key: 'quiet',
-    label: '平静',
-    color: '#8EC9E8',
-    glow: 'rgba(104,176,222,.28)',
-    keywords: ['平静', '日常', '生活', '散步', '治愈', '安静', '温柔', '松弛', 'quiet', 'calm'],
-  },
-  {
-    key: 'blue',
-    label: '低潮',
-    color: '#899CEB',
-    glow: 'rgba(112,133,232,.30)',
-    keywords: ['难过', '失落', '孤独', 'emo', '忧郁', '深夜', '遗憾', '疲惫', '焦虑', 'sad'],
-  },
-  {
-    key: 'ember',
-    label: '有棱角',
-    color: '#B69BFF',
-    glow: 'rgba(157,126,255,.28)',
-    keywords: ['吐槽', '生气', '愤怒', '烦', '崩溃', '不满', '争论', '反思', 'rant'],
-  },
+const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
+const hash = (s = '') => { let h = 2166136261; for (let i = 0; i < String(s).length; i += 1) { h ^= String(s).charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+const rand = (n) => { let x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+const PALETTES = [
+  { key: 'bright', label: '明亮', color: '#ff9fc9', light: '#ffe5f1', words: ['开心','快乐','高兴','幸福','惊喜','兴奋','喜欢','爱','bright','joy','happy'], tint: 'rgba(255,115,177,.23)' },
+  { key: 'calm', label: '平静', color: '#78d9bd', light: '#d7fff1', words: ['平静','安静','散步','温柔','治愈','生活','日常','自然','calm','quiet'], tint: 'rgba(86,220,186,.2)' },
+  { key: 'low', label: '低潮', color: '#779dff', light: '#dce6ff', words: ['难过','失落','孤独','忧郁','遗憾','疲惫','焦虑','伤心','sad','blue'], tint: 'rgba(92,126,255,.24)' },
+  { key: 'edge', label: '有棱角', color: '#b18aff', light: '#eadfff', words: ['生气','愤怒','吐槽','烦','崩溃','不满','反思','争论','angry'], tint: 'rgba(177,138,255,.22)' },
 ];
-
-const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
-
-function hashString(value) {
-  const text = String(value || 'memory');
-  let hash = 2166136261;
-  for (let i = 0; i < text.length; i += 1) {
-    hash ^= text.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return hash >>> 0;
+const OBJECTS = [
+  { words: ['花','花朵','玫瑰','樱花','植物'], icon: '🌸', name: '花朵' },
+  { words: ['树','森林','树林','草地','草原'], icon: '🌳', name: '树木与草地' },
+  { words: ['云','天空','天气'], icon: '☁️', name: '云朵与天空' },
+  { words: ['海','海边','海洋','湖','河'], icon: '🌊', name: '水域' },
+  { words: ['猫','狗','小狗','小猫','宠物'], icon: '🐈', name: '动物' },
+  { words: ['蛋糕','甜点','面包','咖啡','奶茶','吃','美食','火锅','饭'], icon: '🍰', name: '食物与日常' },
+  { words: ['朋友','同学','家人','妈妈','爸爸','人','我们'], icon: '🧑‍🤝‍🧑', name: '重要的人' },
+  { words: ['山','爬山','旅行','远方'], icon: '⛰️', name: '山峦' },
+  { words: ['雨','下雨','雨天','雪','冬天'], icon: '🌧️', name: '天气' },
+  { words: ['书','阅读','写作','文字'], icon: '📖', name: '书与文字' },
+  { words: ['音乐','歌','演唱会'], icon: '🎵', name: '音乐' },
+  { words: ['太阳','阳光','日出','日落'], icon: '☀️', name: '阳光' },
+];
+function getText(e) { return `${e.title || ''} ${e.tag || ''} ${e.excerpt || ''} ${e.body || ''}`; }
+function moodOf(e) { const t = getText(e).toLowerCase(); return PALETTES.find(p => p.words.some(w => t.includes(w))) || PALETTES[1]; }
+function objectsOf(e) { const t = getText(e).toLowerCase(); const found = OBJECTS.filter(o => o.words.some(w => t.includes(w))); return found.length ? found.slice(0, 7) : [{ icon: '✦', name: '未命名的风景' }]; }
+function dateOf(e) { if (e.date_label) return e.date_label; if (e.created_at) return new Date(e.created_at).toLocaleDateString('zh-CN'); return '一段记忆'; }
+function seedPlanet(e, i) {
+  const h = hash(e.id || e.slug || e.title || i);
+  // Stable, organic scatter with mild deterministic clustering. No prescribed arms/orbits.
+  const angle = rand(h + 7) * Math.PI * 2;
+  const radius = 85 + Math.sqrt(rand(h + 13)) * 420;
+  const clusterPull = 0.72 + rand(h + 19) * 0.56;
+  return { ...e, mood: moodOf(e), objects: objectsOf(e), x: Math.cos(angle) * radius * clusterPull, y: Math.sin(angle) * radius * .72 * clusterPull, r: 19 + rand(h + 23) * 12, spin: rand(h + 29) * Math.PI * 2, speed: .16 + rand(h + 31) * .2, seed: h };
 }
-
-function randomFrom(seed) {
-  let value = seed >>> 0;
-  value = Math.imul(value ^ (value >>> 16), 2246822507);
-  value = Math.imul(value ^ (value >>> 13), 3266489909);
-  value ^= value >>> 16;
-  return (value >>> 0) / 4294967295;
-}
-
-function gaussianFrom(seedA, seedB) {
-  // Box–Muller：用文章自己的稳定种子生成自然的二维分布，不依赖固定轨道。
-  const u = Math.max(randomFrom(seedA), 0.000001);
-  const v = randomFrom(seedB);
-  return Math.sqrt(-2 * Math.log(u)) * Math.cos(Math.PI * 2 * v);
-}
-
-function resolveMood(entry) {
-  const source = `${entry.tag || ''} ${entry.title || ''} ${entry.excerpt || ''}`.toLowerCase();
-  for (const mood of MOODS.slice(1)) {
-    if (mood.keywords.some((word) => source.includes(word.toLowerCase()))) return mood;
-  }
-  return MOODS[2];
-}
-
-function formatDate(entry) {
-  if (entry.date_label) return entry.date_label;
-  if (entry.created_at) {
-    const date = new Date(entry.created_at);
-    if (!Number.isNaN(date.getTime())) {
-      return `${date.getFullYear()}.${String(date.getMonth() + 1).padStart(2, '0')}.${String(date.getDate()).padStart(2, '0')}`;
-    }
-  }
-  return '一段未标注日期的记忆';
-}
-
-function makeStar(entry, index) {
-  // 每颗记忆星的位置只由文章自身的稳定标识决定；新增文章不会让旧星星移动。
-  // 使用不规则的二维高斯散布，让星群自然聚集、疏密渐变，而不是沿预设旋臂或轨道排列。
-  const stableKey = entry.id || entry.slug || entry.key || entry.title || index;
-  const seed = hashString(stableKey);
-  const mood = resolveMood(entry);
-  const gx = gaussianFrom(seed + 13, seed + 29);
-  const gy = gaussianFrom(seed + 41, seed + 67);
-  const phase = randomFrom(seed + 83) * Math.PI * 2;
-  const scale = 0.82 + randomFrom(seed + 97) * 0.34;
-  const x0 = gx * 205 * scale;
-  const y0 = gy * 142 * scale;
-  // 极轻微的非线性扰动打破机械椭圆感，但不形成可见的固定轨道。
-  const x = x0 + Math.sin(gy * 0.72 + phase) * 22 + Math.sin(gx * 0.31) * 9;
-  const y = y0 + Math.sin(gx * 0.58 + phase) * 15;
-  const length = (entry.body || entry.excerpt || '').length;
-  return {
-    ...entry,
-    mood,
-    x,
-    y,
-    size: clamp(1.45 + Math.sqrt(length) * 0.075, 1.7, 3.7),
-    phase,
-    twinkle: 0.58 + randomFrom(seed + 109) * 0.42,
-    flare: randomFrom(seed + 127) > 0.91,
-    index,
-  };
-}
-
-const styles = `
-.galaxy-page{--g-ink:#eaf4ff;--g-muted:#8194ad;--g-line:rgba(151,190,226,.18);position:relative;width:100%;height:100svh;min-height:620px;overflow:hidden;background:#030711;color:var(--g-ink);font-family:var(--sans,Arial,sans-serif);isolation:isolate}
-.galaxy-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}.galaxy-canvas:active{cursor:grabbing}
-.galaxy-vignette{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 48%,transparent 42%,rgba(0,3,10,.18) 76%,rgba(0,2,8,.55) 100%);z-index:1}
-.galaxy-top{position:absolute;z-index:3;top:0;left:0;right:0;display:flex;align-items:flex-start;justify-content:space-between;gap:20px;padding:clamp(22px,4vw,48px) clamp(20px,5vw,66px);pointer-events:none}
-.galaxy-brand,.galaxy-actions{pointer-events:auto}.galaxy-kicker{font:10px/1.4 var(--mono,monospace);letter-spacing:.22em;color:#668eb7;text-transform:uppercase}.galaxy-title{font-family:var(--serif,Georgia,serif);font-weight:400;font-size:clamp(28px,4vw,44px);letter-spacing:.045em;line-height:1.2;margin:10px 0 8px;color:#edf6ff}.galaxy-subtitle{font-size:13px;color:#93a9c1;letter-spacing:.04em;margin:0;max-width:350px}.galaxy-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
-.galaxy-quiet-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:0 15px;border:1px solid rgba(151,190,226,.23);color:#d6e8f8;background:rgba(5,13,27,.58);font-size:12px;letter-spacing:.04em;text-decoration:none;backdrop-filter:blur(10px);transition:border-color .2s,background .2s}.galaxy-quiet-btn:hover{border-color:rgba(126,190,238,.65);background:rgba(9,24,43,.82)}
-.galaxy-toolbar{position:absolute;z-index:3;left:clamp(20px,5vw,66px);bottom:clamp(22px,4.5vh,46px);display:flex;flex-direction:column;gap:14px;max-width:min(640px,calc(100vw - 40px))}.galaxy-filter-label{font:10px/1.4 var(--mono,monospace);letter-spacing:.2em;color:#7189a5;text-transform:uppercase;margin-bottom:8px}.galaxy-filters{display:flex;flex-wrap:wrap;gap:7px}.galaxy-chip{min-height:35px;padding:0 12px;border:1px solid rgba(132,166,202,.2);border-radius:2px;background:rgba(4,12,25,.72);color:#9eb2c9;font-size:12px;cursor:pointer;transition:all .18s}.galaxy-chip:hover,.galaxy-chip[aria-pressed=true]{border-color:var(--chip-color,#9bdcff);color:#edf7ff;background:rgba(12,29,49,.88)}.galaxy-chip-dot{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:7px;background:var(--chip-color,#9bdcff);vertical-align:1px;box-shadow:0 0 9px var(--chip-glow)}
-.galaxy-count{font:10px/1.5 var(--mono,monospace);letter-spacing:.13em;color:#71859e}.galaxy-count strong{font-weight:500;color:#d9eaff}.galaxy-hint{font-size:11px;color:#657a94;letter-spacing:.035em;margin-top:0}
-.galaxy-zoom{position:absolute;z-index:3;right:clamp(20px,5vw,66px);bottom:clamp(22px,4.5vh,46px);display:flex;align-items:center;gap:5px}.galaxy-zoom button{width:38px;height:38px;border:1px solid rgba(132,166,202,.2);border-radius:2px;background:rgba(4,12,25,.72);color:#c5d9ed;display:grid;place-items:center;cursor:pointer;transition:all .18s}.galaxy-zoom button:hover{border-color:#75b9eb;color:#fff;background:rgba(10,27,47,.9)}.galaxy-zoom span{font:10px var(--mono,monospace);color:#8da4bd;min-width:42px;text-align:center}
-.galaxy-hover{position:absolute;z-index:4;pointer-events:none;max-width:230px;padding:11px 14px;border:1px solid rgba(139,184,224,.25);background:rgba(3,10,22,.92);backdrop-filter:blur(12px);box-shadow:0 12px 42px rgba(0,0,0,.35)}.galaxy-hover small{display:block;font:9px var(--mono,monospace);letter-spacing:.12em;color:#83b9e4;margin-bottom:5px}.galaxy-hover strong{display:block;font-family:var(--serif,Georgia,serif);font-weight:400;font-size:15px;line-height:1.45;color:#edf6ff}
-.galaxy-panel-backdrop{position:absolute;z-index:5;inset:0;background:rgba(0,4,12,.58);backdrop-filter:blur(5px);display:flex;justify-content:flex-end}.galaxy-panel{width:min(470px,100%);height:100%;overflow:auto;background:#071222;border-left:1px solid rgba(139,184,224,.2);padding:clamp(24px,4vw,42px);box-shadow:-24px 0 80px rgba(0,0,0,.38);animation:galaxy-panel-in .24s ease-out}.galaxy-panel-close{display:flex;justify-content:space-between;align-items:center;color:#7f98b4;font:10px var(--mono,monospace);letter-spacing:.14em}.galaxy-panel-close button{width:38px;height:38px;display:grid;place-items:center;border:1px solid var(--g-line);color:#dcecff;background:transparent}.galaxy-panel-mood{display:flex;align-items:center;gap:8px;margin-top:54px;color:#91c9ee;font:10px var(--mono,monospace);letter-spacing:.15em}.galaxy-panel-mood i{width:7px;height:7px;border-radius:50%;background:var(--mood);box-shadow:0 0 12px var(--mood)}.galaxy-panel h2{font-family:var(--serif,Georgia,serif);font-size:clamp(27px,4vw,35px);font-weight:400;line-height:1.35;margin:16px 0;color:#eff7ff}.galaxy-panel-date{font:11px var(--mono,monospace);letter-spacing:.08em;color:#7890aa}.galaxy-panel-excerpt{font-family:var(--serif,Georgia,serif);font-size:18px;line-height:1.9;color:#b8cce0;margin:30px 0 26px;white-space:pre-wrap}.galaxy-panel-rule{height:1px;background:var(--g-line);margin:28px 0}.galaxy-panel-read{display:inline-flex;align-items:center;gap:10px;min-height:46px;padding:0 17px;background:#9bdcff;color:#061322;text-decoration:none;font-size:13px;transition:background .2s}.galaxy-panel-read:hover{background:#c4edff}.galaxy-panel-note{font-size:11px;line-height:1.8;color:#71869e;margin-top:18px}
-.galaxy-loading,.galaxy-error{position:absolute;inset:0;z-index:6;display:grid;place-items:center;background:#030711;color:#c9def1;text-align:center;padding:24px}.galaxy-loading p,.galaxy-error p{font-family:var(--serif,Georgia,serif);font-size:19px;font-weight:400}.galaxy-error button{margin-top:12px;color:#8fcdf4;text-decoration:underline;text-underline-offset:4px}
-@keyframes galaxy-panel-in{from{transform:translateX(18px);opacity:.6}to{transform:translateX(0);opacity:1}}
-@media(max-width:640px){.galaxy-page{min-height:560px}.galaxy-top{padding:22px 18px}.galaxy-title{font-size:30px}.galaxy-subtitle{font-size:12px;max-width:230px}.galaxy-actions{gap:6px}.galaxy-quiet-btn{min-height:38px;padding:0 10px;font-size:11px}.galaxy-actions .galaxy-home-label{display:none}.galaxy-toolbar{bottom:22px;left:18px;right:18px;max-width:none;gap:10px}.galaxy-filter-label{margin-bottom:6px}.galaxy-filters{gap:6px;flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}.galaxy-filters::-webkit-scrollbar{display:none}.galaxy-chip{flex:0 0 auto;min-height:33px;padding:0 10px;font-size:11px}.galaxy-zoom{right:18px;top:112px;bottom:auto}.galaxy-zoom button{width:34px;height:34px}.galaxy-hint{max-width:270px;line-height:1.6}.galaxy-panel{width:100%;border-left:0}.galaxy-panel-mood{margin-top:38px}}
-@media(prefers-reduced-motion:reduce){.galaxy-panel{animation:none}.galaxy-quiet-btn,.galaxy-chip,.galaxy-zoom button{transition:none}}
+const CSS = `
+.universe{position:relative;height:100svh;min-height:620px;overflow:hidden;background:radial-gradient(ellipse at 48% 48%,#0b1b31 0%,#050d1b 48%,#020611 100%);color:#eaf2ff;font-family:var(--sans,Arial,sans-serif)}
+.universe canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}.universe canvas:active{cursor:grabbing}
+.u-head{position:absolute;z-index:2;top:0;left:0;right:0;padding:28px clamp(20px,4vw,54px);display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none}.u-head>*{pointer-events:auto}.u-kicker{font:10px monospace;letter-spacing:.2em;color:#8caed5}.u-title{font:400 clamp(26px,3vw,38px)/1.2 Georgia,serif;margin:9px 0 5px;color:#f0f6ff}.u-sub{font-size:12px;color:#91a7c2;margin:0}.u-btn{display:inline-flex;align-items:center;gap:8px;border:1px solid #29405d;background:#081528d9;color:#dceaff;padding:10px 13px;text-decoration:none;font-size:12px;cursor:pointer}.u-count{position:absolute;z-index:2;left:clamp(20px,4vw,54px);bottom:28px;color:#7892b2;font:11px monospace;letter-spacing:.1em}.u-zoom{position:absolute;z-index:2;right:24px;bottom:24px;display:flex;gap:6px;align-items:center}.u-zoom button{width:38px;height:38px;display:grid;place-items:center;background:#081528d9;border:1px solid #29405d;color:#dceaff}.u-zoom span{font:10px monospace;color:#91a7c2;min-width:38px;text-align:center}
+.u-panel-wrap{position:absolute;z-index:5;inset:0;display:flex;background:#02061180;backdrop-filter:blur(5px)}.u-panel{width:min(430px,100%);height:100%;overflow:auto;padding:30px clamp(22px,4vw,42px);background:linear-gradient(155deg,#0c1d34f5,#050d1bf7);border-right:1px solid #29415d;box-shadow:20px 0 80px #0008}.u-panel-top{display:flex;justify-content:space-between;align-items:center;color:#88a6ca;font:10px monospace;letter-spacing:.16em}.u-panel-top button{background:transparent;border:1px solid #29415d;color:#dceaff;width:36px;height:36px}.u-planet-preview{height:205px;display:grid;place-items:center;margin:20px 0 14px;position:relative}.u-planet-preview:before{content:'';position:absolute;width:190px;height:190px;border-radius:50%;background:var(--mood-glow);filter:blur(32px)}.u-planet-preview canvas{position:relative;width:190px;height:190px}.u-mood{font:10px monospace;letter-spacing:.16em;color:var(--mood)}.u-panel h2{font:400 28px/1.35 Georgia,serif;color:#f0f6ff;margin:12px 0}.u-date{font:11px monospace;color:#7892b2}.u-excerpt{font:16px/1.9 Georgia,serif;color:#c0d0e5;white-space:pre-wrap;margin:24px 0}.u-objects{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 24px}.u-object{padding:7px 10px;border:1px solid #29415d;border-radius:20px;color:#c9d9ec;font-size:12px}.u-read{display:inline-flex;gap:9px;align-items:center;background:#d7eaff;color:#071326;padding:12px 16px;text-decoration:none;font-size:13px}.u-empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:#9bb1cc;pointer-events:none}.u-empty strong{display:block;font:26px Georgia,serif;color:#e5efff;margin-bottom:10px}.u-empty p{font-size:12px;line-height:1.8;max-width:300px}
+@media(max-width:640px){.universe{min-height:560px}.u-head{padding:20px}.u-sub{max-width:220px;line-height:1.6}.u-head .u-btn span{display:none}.u-count{left:20px;bottom:22px}.u-zoom{right:16px;bottom:16px}.u-panel{width:100%;border-right:0}.u-planet-preview{height:180px}}
 `;
 
-export default function MemoryGalaxyPage({ onExitToHome }) {
-  const navigate = useNavigate();
-  const initialZoom = typeof window !== 'undefined' && window.innerWidth < 640 ? 0.7 : 1;
-  const canvasRef = useRef(null);
-  const frameRef = useRef(0);
-  const pointerRef = useRef({ x: 0, y: 0, active: false });
-  const cameraRef = useRef({ x: 0, y: 0, zoom: initialZoom, targetZoom: initialZoom, targetX: 0, targetY: 0 });
-  const dragRef = useRef({ active: false, moved: false, x: 0, y: 0 });
-  const hoverIdRef = useRef(null);
-  const [entries, setEntries] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState('');
-  const [moodFilter, setMoodFilter] = useState('all');
-  const [selected, setSelected] = useState(null);
-  const [hovered, setHovered] = useState(null);
-  const [zoom, setZoom] = useState(initialZoom);
+function paintPlanet(ctx, x, y, radius, mood, objects, spin, selected = false) {
+  ctx.save(); ctx.translate(x, y);
+  const glow = ctx.createRadialGradient(0, 0, radius * .65, 0, 0, radius * 2.5); glow.addColorStop(0, mood.color + '55'); glow.addColorStop(1, mood.color + '00'); ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(0, 0, radius * 2.5, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(0, 0, radius, 0, Math.PI * 2); ctx.clip();
+  const base = ctx.createLinearGradient(-radius, -radius, radius, radius); base.addColorStop(0, mood.light); base.addColorStop(.38, mood.color); base.addColorStop(1, '#101d39'); ctx.fillStyle = base; ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
+  // Procedural continents / terrain patches, clipped to the sphere.
+  for (let i = 0; i < 7; i += 1) { const a = i * 2.399 + spin * .18; const px = Math.cos(a) * radius * (.25 + (i % 3) * .18); const py = Math.sin(a) * radius * .35; ctx.fillStyle = i % 2 ? 'rgba(5,35,54,.34)' : 'rgba(235,255,255,.18)'; ctx.beginPath(); ctx.ellipse(px, py, radius * (.2 + (i % 3) * .07), radius * (.09 + (i % 2) * .05), a, 0, Math.PI * 2); ctx.fill(); }
+  // Content motifs rotate with the planet, representing detected article imagery.
+  const visible = objects.slice(0, 5); visible.forEach((o, i) => { const a = spin + (i / Math.max(visible.length, 1)) * Math.PI * 2; const rr = radius * (.48 + (i % 2) * .13); const px = Math.cos(a) * rr; const py = Math.sin(a) * rr * .72; ctx.font = `${Math.max(11, radius * .42)}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(o.icon, px, py); });
+  const shade = ctx.createRadialGradient(-radius * .38, -radius * .42, radius * .06, radius * .1, radius * .1, radius * 1.35); shade.addColorStop(0, 'rgba(255,255,255,.48)'); shade.addColorStop(.42, 'rgba(255,255,255,.04)'); shade.addColorStop(1, 'rgba(0,3,14,.82)'); ctx.fillStyle = shade; ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
+  ctx.restore();
+  ctx.save(); ctx.translate(x, y); ctx.strokeStyle = selected ? '#eaf6ff' : mood.color + '99'; ctx.lineWidth = selected ? 1.5 : .8; ctx.beginPath(); ctx.arc(0, 0, radius + 1, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+}
 
+export default function MemoryGalaxyPage() {
+  const navigate = useNavigate(); const canvasRef = useRef(null); const previewRef = useRef(null); const frameRef = useRef(0); const camera = useRef({ x: 0, y: 0, zoom: 1, targetZoom: 1 }); const drag = useRef(null); const [entries, setEntries] = useState([]); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [selected, setSelected] = useState(null); const [zoom, setZoom] = useState(1);
+  useEffect(() => { let alive = true; fetchPublicEntries().then(data => { if (alive) setEntries(Array.isArray(data) ? data : []); }).catch(err => { if (alive) setError(err?.message || '读取公开文章失败'); }).finally(() => { if (alive) setLoading(false); }); return () => { alive = false; }; }, []);
+  const planets = useMemo(() => entries.map(seedPlanet), [entries]);
+  const selectedPlanet = selected ? planets.find(p => String(p.id) === String(selected)) : null;
+  const drawPreview = useCallback(() => { const c = previewRef.current; if (!c || !selectedPlanet) return; const ctx = c.getContext('2d'); ctx.clearRect(0,0,190,190); paintPlanet(ctx,95,95,66,selectedPlanet.mood,selectedPlanet.objects,performance.now()*.00025,true); }, [selectedPlanet]);
   useEffect(() => {
-    let alive = true;
-    fetchPublicEntries()
-      .then((data) => {
-        if (alive) setEntries(Array.isArray(data) ? data : []);
-      })
-      .catch((error) => {
-        if (alive) setLoadError(error?.message || '暂时无法读取公开记忆。');
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => { alive = false; };
-  }, []);
-
-  const stars = useMemo(
-    () => entries.map((entry, index) => makeStar(entry, index)),
-    [entries]
-  );
-  const visibleStars = useMemo(
-    () => moodFilter === 'all' ? stars : stars.filter((star) => star.mood.key === moodFilter),
-    [stars, moodFilter]
-  );
-  const moodCounts = useMemo(() => {
-    const counts = { all: stars.length };
-    MOODS.slice(1).forEach((mood) => { counts[mood.key] = stars.filter((star) => star.mood.key === mood.key).length; });
-    return counts;
-  }, [stars]);
-
-  const closePanel = useCallback(() => setSelected(null), []);
-
+    let raf = 0;
+    const animate = () => { drawPreview(); raf = requestAnimationFrame(animate); };
+    if (selectedPlanet) raf = requestAnimationFrame(animate);
+    return () => cancelAnimationFrame(raf);
+  }, [drawPreview, selectedPlanet]);
   useEffect(() => {
-    if (!selected) return undefined;
-    const onKeyDown = (event) => {
-      if (event.key === 'Escape') closePanel();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selected, closePanel]);
-
-  const exitToBlog = useCallback(() => {
-    if (onExitToHome) onExitToHome();
-    else navigate('/');
-  }, [navigate, onExitToHome]);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return undefined;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return undefined;
-
-    let width = 0;
-    let height = 0;
-    let lastFrame = 0;
-    let time = 0;
-    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const resize = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.6);
-      width = window.innerWidth;
-      height = window.innerHeight;
-      canvas.width = Math.round(width * dpr);
-      canvas.height = Math.round(height * dpr);
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    };
-    resize();
-    window.addEventListener('resize', resize);
-
-    const findStar = (screenX, screenY) => {
-      const camera = cameraRef.current;
-      const cx = (screenX - width / 2) / camera.zoom + camera.x;
-      const cy = (screenY - height / 2) / camera.zoom + camera.y;
-      let nearest = null;
-      let nearestDistance = 20 / camera.zoom;
-      for (const star of visibleStars) {
-        const distance = Math.hypot(star.x - cx, star.y - cy);
-        if (distance < nearestDistance) {
-          nearest = star;
-          nearestDistance = distance;
-        }
-      }
-      return nearest;
-    };
-
-    const onWheel = (event) => {
-      event.preventDefault();
-      const next = clamp(cameraRef.current.targetZoom * (event.deltaY > 0 ? .9 : 1.11), .55, 2.8);
-      cameraRef.current.targetZoom = next;
-      setZoom(Number(next.toFixed(2)));
-    };
-    const onPointerDown = (event) => {
-      dragRef.current = { active: true, moved: false, x: event.clientX, y: event.clientY };
-      pointerRef.current = { x: event.clientX, y: event.clientY, active: true };
-      canvas.setPointerCapture?.(event.pointerId);
-    };
-    const onPointerMove = (event) => {
-      pointerRef.current = { x: event.clientX, y: event.clientY, active: true };
-      if (!dragRef.current.active) return;
-      const dx = event.clientX - dragRef.current.x;
-      const dy = event.clientY - dragRef.current.y;
-      if (Math.hypot(dx, dy) > 5) dragRef.current.moved = true;
-      if (dragRef.current.moved) {
-        const camera = cameraRef.current;
-        camera.targetX -= dx / camera.zoom;
-        camera.targetY -= dy / camera.zoom;
-        camera.x = camera.targetX;
-        camera.y = camera.targetY;
-      }
-      dragRef.current.x = event.clientX;
-      dragRef.current.y = event.clientY;
-    };
-    const onPointerUp = (event) => {
-      const wasClick = dragRef.current.active && !dragRef.current.moved;
-      dragRef.current.active = false;
-      if (wasClick) {
-        const hit = findStar(event.clientX, event.clientY);
-        if (hit) setSelected(hit);
-      }
-    };
-    const onPointerLeave = () => {
-      pointerRef.current.active = false;
-      hoverIdRef.current = null;
-      setHovered(null);
-      dragRef.current.active = false;
-    };
-    canvas.addEventListener('wheel', onWheel, { passive: false });
-    canvas.addEventListener('pointerdown', onPointerDown);
-    canvas.addEventListener('pointermove', onPointerMove);
-    canvas.addEventListener('pointerup', onPointerUp);
-    canvas.addEventListener('pointercancel', onPointerLeave);
-    canvas.addEventListener('pointerleave', onPointerLeave);
-
-    const draw = (timestamp) => {
-      frameRef.current = requestAnimationFrame(draw);
-      if (document.hidden) return;
-      if (!reducedMotion && timestamp - lastFrame < 30) return;
-      lastFrame = timestamp;
-      time += reducedMotion ? 0 : .016;
-      const camera = cameraRef.current;
-      camera.x += (camera.targetX - camera.x) * .085;
-      camera.y += (camera.targetY - camera.y) * .085;
-      camera.zoom += (camera.targetZoom - camera.zoom) * .1;
-
-      ctx.clearRect(0, 0, width, height);
-      // 纯净的深空蓝黑底色；不铺固定银河图、不预画背景星点。
-      // 画面中每一颗可见星体都来自一篇真实的公开文章。
-      ctx.fillStyle = '#030711';
-      ctx.fillRect(0, 0, width, height);
-
-      ctx.save();
-      ctx.translate(width / 2, height / 2);
-      ctx.scale(camera.zoom, camera.zoom);
-      ctx.translate(-camera.x, -camera.y);
-
-      for (const star of visibleStars) {
-        const pulse = reducedMotion ? 1 : 1 + Math.sin(time * 1.35 + star.phase) * .11;
-        const radius = star.size * pulse;
-        // 星晕紧贴真实文章星点；文章越多，重叠的微光越自然地形成星群。
-        const glow = ctx.createRadialGradient(star.x, star.y, 0, star.x, star.y, radius * (star.flare ? 8.5 : 6.2));
-        glow.addColorStop(0, 'rgba(236,250,255,.98)');
-        glow.addColorStop(.12, star.mood.color);
-        glow.addColorStop(.36, star.mood.glow);
-        glow.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.globalAlpha = star.twinkle * .88;
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(star.x, star.y, radius * (star.flare ? 8.5 : 6.2), 0, Math.PI * 2);
-        ctx.fill();
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = '#eaf8ff';
-        ctx.beginPath();
-        ctx.arc(star.x, star.y, radius * .58, 0, Math.PI * 2);
-        ctx.fill();
-        if (star.flare) {
-          ctx.globalAlpha = .48;
-          ctx.strokeStyle = star.mood.color;
-          ctx.lineWidth = .55 / camera.zoom;
-          ctx.beginPath();
-          ctx.moveTo(star.x - radius * 2.5, star.y);
-          ctx.lineTo(star.x + radius * 2.5, star.y);
-          ctx.moveTo(star.x, star.y - radius * 2.5);
-          ctx.lineTo(star.x, star.y + radius * 2.5);
-          ctx.stroke();
-          ctx.globalAlpha = 1;
-        }
-        if (hoverIdRef.current === star.id) {
-          ctx.strokeStyle = 'rgba(206,239,255,.82)';
-          ctx.lineWidth = 1 / camera.zoom;
-          ctx.beginPath();
-          ctx.arc(star.x, star.y, radius * 3.4, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-      }
-      ctx.restore();
-      ctx.globalAlpha = 1;
-
-      if (pointerRef.current.active && !dragRef.current.active) {
-        const hit = findStar(pointerRef.current.x, pointerRef.current.y);
-        const nextId = hit?.id || null;
-        if (nextId !== hoverIdRef.current) {
-          hoverIdRef.current = nextId;
-          setHovered(hit ? { ...hit, screenX: pointerRef.current.x, screenY: pointerRef.current.y } : null);
-        }
-      }
-    };
-    frameRef.current = requestAnimationFrame(draw);
-
-    const onVisibility = () => {
-      if (document.hidden) cancelAnimationFrame(frameRef.current);
-      else frameRef.current = requestAnimationFrame(draw);
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-
-    return () => {
-      cancelAnimationFrame(frameRef.current);
-      window.removeEventListener('resize', resize);
-      document.removeEventListener('visibilitychange', onVisibility);
-      canvas.removeEventListener('wheel', onWheel);
-      canvas.removeEventListener('pointerdown', onPointerDown);
-      canvas.removeEventListener('pointermove', onPointerMove);
-      canvas.removeEventListener('pointerup', onPointerUp);
-      canvas.removeEventListener('pointercancel', onPointerLeave);
-      canvas.removeEventListener('pointerleave', onPointerLeave);
-    };
-  }, [visibleStars]);
-
-  const changeZoom = (amount) => {
-    const next = clamp(cameraRef.current.targetZoom + amount, .55, 2.8);
-    cameraRef.current.targetZoom = next;
-    setZoom(Number(next.toFixed(2)));
-  };
-
-  return (
-    <main className="galaxy-page" aria-label="情绪星云图">
-      <style>{styles}</style>
-      <canvas ref={canvasRef} className="galaxy-canvas" aria-label="可拖动、缩放并点击星星查看文章的星云图" />
-      <div className="galaxy-vignette" />
-
-      <header className="galaxy-top">
-        <div className="galaxy-brand">
-          <div className="galaxy-kicker">A PERSONAL MEMORY UNIVERSE</div>
-          <h1 className="galaxy-title">情绪星云图</h1>
-          <p className="galaxy-subtitle">每一颗星，都来自一段真实写下的记忆。</p>
-        </div>
-        <div className="galaxy-actions">
-          <button type="button" className="galaxy-quiet-btn" onClick={exitToBlog}>
-            <ArrowLeft size={14} /> <span className="galaxy-home-label">返回普通 Blog</span>
-          </button>
-        </div>
-      </header>
-
-      <section className="galaxy-toolbar" aria-label="星云筛选">
-        <div>
-          <div className="galaxy-filter-label">MEMORIES IN THE UNIVERSE</div>
-          <div className="galaxy-filters">
-            {MOODS.map((mood) => (
-              <button
-                key={mood.key}
-                type="button"
-                className="galaxy-chip"
-                aria-pressed={moodFilter === mood.key}
-                style={{ '--chip-color': mood.color, '--chip-glow': mood.glow }}
-                onClick={() => { setMoodFilter(mood.key); setHovered(null); hoverIdRef.current = null; }}
-              >
-                {mood.key !== 'all' && <i className="galaxy-chip-dot" />}
-                {mood.label}<span style={{ opacity: .55, marginLeft: 6 }}>{moodCounts[mood.key] || 0}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="galaxy-count"><strong>{visibleStars.length}</strong> / {stars.length} MEMORIES</div>
-        <div className="galaxy-hint">拖动探索 · 滚轮缩放 · 每颗星都对应一篇真实文章</div>
-      </section>
-
-      <div className="galaxy-zoom" aria-label="缩放控制">
-        <button type="button" aria-label="缩小" onClick={() => changeZoom(-.15)}><ZoomOut size={15} /></button>
-        <span>{Math.round(zoom * 100)}%</span>
-        <button type="button" aria-label="放大" onClick={() => changeZoom(.15)}><ZoomIn size={15} /></button>
-        <button type="button" aria-label="回到星云中心" onClick={() => { cameraRef.current.targetX = 0; cameraRef.current.targetY = 0; cameraRef.current.targetZoom = 1; setZoom(1); }}><Compass size={15} /></button>
-      </div>
-
-      {hovered && !selected && (
-        <div className="galaxy-hover" style={{ left: clamp(hovered.screenX + 18, 12, window.innerWidth - 240), top: clamp(hovered.screenY + 18, 12, window.innerHeight - 90) }}>
-          <small>{hovered.mood.label} · {formatDate(hovered)}</small>
-          <strong>{hovered.title || '未命名的记忆'}</strong>
-        </div>
-      )}
-
-      {selected && (
-        <div className="galaxy-panel-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) closePanel(); }}>
-          <aside className="galaxy-panel" role="dialog" aria-modal="true" aria-labelledby="galaxy-entry-title">
-            <div className="galaxy-panel-close">
-              <span>MEMORY / {String(selected.index + 1).padStart(2, '0')}</span>
-              <button type="button" aria-label="关闭文章预览" onClick={closePanel}><X size={17} /></button>
-            </div>
-            <div className="galaxy-panel-mood" style={{ '--mood': selected.mood.color }}><i />{selected.mood.label} · 一段记忆</div>
-            <h2 id="galaxy-entry-title">{selected.title || '未命名的记忆'}</h2>
-            <div className="galaxy-panel-date">{formatDate(selected)}{selected.tag ? `  ·  ${selected.tag}` : ''}</div>
-            <p className="galaxy-panel-excerpt">{selected.excerpt || (selected.body || '').replace(/\n+/g, ' ').slice(0, 180) || '这颗星星暂时没有留下摘要。'}</p>
-            <div className="galaxy-panel-rule" />
-            <Link className="galaxy-panel-read" to={`/post/${entryKey(selected)}`} onClick={closePanel}>
-              <BookOpen size={15} /> 阅读完整文章 <ArrowUpRight size={14} />
-            </Link>
-            <p className="galaxy-panel-note">星星只是这篇文章在星云中的另一种形态。它仍然属于普通 Blog 中的同一篇记录。</p>
-          </aside>
-        </div>
-      )}
-
-      {loading && <div className="galaxy-loading"><div><Sparkles size={22} strokeWidth={1.2} /><p>正在整理记忆星图……</p></div></div>}
-      {!loading && loadError && <div className="galaxy-error"><div><p>星云暂时没有回应。</p><span>{loadError}</span><br /><button type="button" onClick={() => window.location.reload()}>重新尝试</button></div></div>}
-      {!loading && !loadError && stars.length === 0 && <div className="galaxy-error"><div><p>宇宙还在等待第一颗星。</p><span>每发布一篇公开文章，这里就会多一颗属于你的记忆星。</span></div></div>}
-    </main>
-  );
+    const canvas = canvasRef.current; if (!canvas) return; const ctx = canvas.getContext('2d'); if (!ctx) return; let w=0,h=0,last=0,elapsed=0; const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const resize=()=>{ const dpr=Math.min(window.devicePixelRatio||1,1.6); w=canvas.clientWidth; h=canvas.clientHeight; canvas.width=Math.round(w*dpr); canvas.height=Math.round(h*dpr); ctx.setTransform(dpr,0,0,dpr,0,0); }; resize(); window.addEventListener('resize',resize);
+    const onDown=e=>{drag.current={x:e.clientX,y:e.clientY,cx:camera.current.x,cy:camera.current.y,moved:false};canvas.setPointerCapture?.(e.pointerId);};
+    const onMove=e=>{if(!drag.current)return;const dx=e.clientX-drag.current.x,dy=e.clientY-drag.current.y;if(Math.hypot(dx,dy)>5)drag.current.moved=true;camera.current.x=drag.current.cx-dx/camera.current.zoom;camera.current.y=drag.current.cy-dy/camera.current.zoom;};
+    const onUp=e=>{const d=drag.current;drag.current=null;if(!d||d.moved)return;const rect=canvas.getBoundingClientRect();const sx=e.clientX-rect.left,sy=e.clientY-rect.top;const cam=camera.current;const wx=(sx-w/2)/cam.zoom+cam.x,wy=(sy-h/2)/cam.zoom+cam.y;let best=null,bd=42/cam.zoom;planets.forEach(p=>{const dist=Math.hypot(wx-p.x,wy-p.y);if(dist<bd){best=p;bd=dist;}});if(best)setSelected(String(best.id));};
+    const onWheel=e=>{e.preventDefault();camera.current.targetZoom=clamp(camera.current.targetZoom*(e.deltaY>0?.9:1.1),.45,2.5);setZoom(Number(camera.current.targetZoom.toFixed(2)));};
+    canvas.addEventListener('pointerdown',onDown);canvas.addEventListener('pointermove',onMove);canvas.addEventListener('pointerup',onUp);canvas.addEventListener('pointercancel',onUp);canvas.addEventListener('wheel',onWheel,{passive:false});
+    const render=ts=>{if(last)elapsed=Math.min((ts-last)/1000,.04);last=ts;if(!reduced)frameRef.current+=elapsed;const t=frameRef.current;ctx.clearRect(0,0,w,h);const cam=camera.current;cam.zoom+=(cam.targetZoom-cam.zoom)*.12;
+      // Sparse depth stars are ambient navigation cues, not a pre-rendered galaxy backdrop.
+      for(let i=0;i<180;i++){const sx=((rand(i+501)*w*1.4-w*.2));const sy=((rand(i+901)*h*1.4-h*.2));ctx.fillStyle=`rgba(165,198,235,${.08+rand(i+1301)*.18})`;ctx.beginPath();ctx.arc(sx,sy,.35+rand(i+1701)*.65,0,Math.PI*2);ctx.fill();}
+      planets.forEach(p=>{const x=(p.x-cam.x)*cam.zoom+w/2,y=(p.y-cam.y)*cam.zoom+h/2,r=p.r*cam.zoom;if(x<-r*3||x>w+r*3||y<-r*3||y>h+r*3)return;paintPlanet(ctx,x,y,r,p.mood,p.objects,t*p.speed+p.spin,String(p.id)===selected);});
+      if(!reduced)frameRef.current+=0;frameRef.current=t;frameId=requestAnimationFrame(render);};
+    let frameId=requestAnimationFrame(render);return()=>{cancelAnimationFrame(frameId);window.removeEventListener('resize',resize);canvas.removeEventListener('pointerdown',onDown);canvas.removeEventListener('pointermove',onMove);canvas.removeEventListener('pointerup',onUp);canvas.removeEventListener('pointercancel',onUp);canvas.removeEventListener('wheel',onWheel);};
+  },[planets,selected]);
+  useEffect(()=>{const key=e=>{if(e.key==='Escape')setSelected(null);};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);},[]);
+  const visibleDate = selectedPlanet ? dateOf(selectedPlanet) : '';
+  return <><style>{CSS}</style><main className="universe"><canvas ref={canvasRef} aria-label="可点击探索的记忆星球宇宙"/>
+    <header className="u-head"><div><div className="u-kicker">THE UNIVERSE WITHIN</div><h1 className="u-title">内心宇宙</h1><p className="u-sub">每一段记忆，都有自己的星球。</p></div><button className="u-btn" onClick={()=>navigate('/')}><ArrowLeft size={15}/><span>返回 Blog</span></button></header>
+    <div className="u-count">{planets.length} MEMORY PLANETS · DRAG TO EXPLORE</div><div className="u-zoom"><button aria-label="缩小" onClick={()=>{camera.current.targetZoom=clamp(camera.current.targetZoom*.82,.45,2.5);setZoom(Number(camera.current.targetZoom.toFixed(2)));}}><ZoomOut size={16}/></button><span>{Math.round(zoom*100)}%</span><button aria-label="放大" onClick={()=>{camera.current.targetZoom=clamp(camera.current.targetZoom*1.2,.45,2.5);setZoom(Number(camera.current.targetZoom.toFixed(2)));}}><ZoomIn size={16}/></button></div>
+    {planets.length===0&&!loading&&!error&&<div className="u-empty"><div><strong>你的第一颗记忆星球，正在等待诞生。</strong><p>当你发布公开文章，它就会来到这里。<br/>每一颗星球，都来自真实发生过的故事。</p></div></div>}
+    {loading&&<div className="u-empty"><div><strong>正在整理记忆……</strong></div></div>}{error&&<div className="u-empty"><div><strong>暂时无法读取记忆</strong><p>{error}</p></div></div>}
+    {selectedPlanet&&<div className="u-panel-wrap" onClick={()=>setSelected(null)}><aside className="u-panel" onClick={e=>e.stopPropagation()}><div className="u-panel-top"><span>MEMORY PLANET / {selectedPlanet.mood.label}</span><button onClick={()=>setSelected(null)} aria-label="关闭"><X size={17}/></button></div><div className="u-planet-preview" style={{'--mood-glow':selectedPlanet.mood.tint}}><canvas ref={previewRef} width="190" height="190"/></div><div className="u-mood" style={{'--mood':selectedPlanet.mood.color,color:selectedPlanet.mood.color}}>● {selectedPlanet.mood.label} · 情绪星球</div><h2>{selectedPlanet.title || '未命名的记忆'}</h2><div className="u-date">{visibleDate}</div><div className="u-excerpt">{selectedPlanet.excerpt || String(selectedPlanet.body||'').replace(/<[^>]*>/g,' ').slice(0,520) || '这颗星球来自一段尚未写下摘要的记忆。'}</div><div className="u-date">这颗星球上的元素</div><div className="u-objects">{selectedPlanet.objects.map(o=><span className="u-object" key={o.name}>{o.icon} {o.name}</span>)}</div><a className="u-read" href={`/post/${entryKey(selectedPlanet)}`} onClick={e=>{e.preventDefault();navigate(`/post/${entryKey(selectedPlanet)}`);}}><BookOpen size={15}/> 阅读这段记忆 <ArrowUpRight size={14}/></a></aside></div>}
+  </main></>;
 }

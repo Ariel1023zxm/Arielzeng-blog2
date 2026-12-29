@@ -501,3 +501,247 @@ function MemoryGalaxyInner({ onExitToHome }) {
     };
 
     const onWheel = (e) => {
+      e.preventDefault();
+      camera.current.targetZoom = clamp(camera.current.targetZoom * (e.deltaY > 0 ? 0.9 : 1.1), 0.45, 2.5);
+      setZoom(Number(camera.current.targetZoom.toFixed(2)));
+    };
+
+    canvas.addEventListener('pointerdown', onDown);
+    canvas.addEventListener('pointermove', onMove);
+    canvas.addEventListener('pointerup', onUp);
+    canvas.addEventListener('pointercancel', onCancel);
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+
+    const render = (ts) => {
+      if (!w || !h) {
+        resize();
+        frameId = requestAnimationFrame(render);
+        return;
+      }
+      if (last) elapsed = Math.min((ts - last) / 1000, 0.04);
+      last = ts;
+      if (!reduced) frameRef.current += elapsed;
+      const t = frameRef.current;
+
+      ctx.fillStyle = '#040812';
+      ctx.fillRect(0, 0, w, h);
+
+      const cam = camera.current;
+      cam.zoom += (cam.targetZoom - cam.zoom) * 0.12;
+
+      for (const s of bgStars) {
+        const tw = 0.72 + Math.sin(t * 0.9 + s.phase) * 0.28;
+        ctx.fillStyle = `rgba(205,222,240,${(s.alpha * tw).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(s.nx * w, s.ny * h, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      if (deposit) {
+        ctx.save();
+        ctx.translate(w / 2, h / 2);
+        ctx.scale(cam.zoom, cam.zoom);
+        ctx.translate(-cam.x, -cam.y);
+        ctx.globalAlpha = clamp(0.18 + planets.length / 40, 0.18, 0.75);
+        ctx.drawImage(deposit, -deposit.width / 2, -deposit.height / 2);
+        ctx.restore();
+      }
+
+      planets.forEach((p, i) => {
+        const driftX = Math.sin(t * 0.2 + p.phase) * 2.5;
+        const driftY = Math.cos(t * 0.16 + p.phase) * 2.0;
+        const x = (p.x + driftX - cam.x) * cam.zoom + w / 2;
+        const y = (p.y + driftY - cam.y) * cam.zoom + h / 2;
+        const r = p.r * cam.zoom;
+        if (x < -r * 3 || x > w + r * 3 || y < -r * 3 || y > h + r * 3) return;
+        const key = String(p.id ?? p.slug ?? p.title ?? i);
+        const dimmed = moodFilter !== 'all' && p.mood.key !== moodFilter;
+        paintPlanet(ctx, x, y, r, p, t * p.speed + p.spin, textures.get(key), key === selected, dimmed);
+      });
+
+      frameId = requestAnimationFrame(render);
+    };
+
+    let frameId = requestAnimationFrame(render);
+    return () => {
+      cancelAnimationFrame(frameId);
+      window.removeEventListener('resize', resize);
+      canvas.removeEventListener('pointerdown', onDown);
+      canvas.removeEventListener('pointermove', onMove);
+      canvas.removeEventListener('pointerup', onUp);
+      canvas.removeEventListener('pointercancel', onCancel);
+      canvas.removeEventListener('wheel', onWheel);
+    };
+  }, [planets, textures, selected, moodFilter]);
+
+  useEffect(() => {
+    const key = (e) => {
+      if (e.key === 'Escape') setSelected(null);
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, []);
+
+  const goList = () => {
+    try {
+      sessionStorage.setItem('memory_galaxy_dismissed', '1');
+    } catch {}
+    if (onExitToHome) onExitToHome();
+    else navigate('/');
+  };
+
+  const visibleDate = selectedPlanet ? dateOf(selectedPlanet) : '';
+
+  return (
+    <>
+      <style>{CSS}</style>
+      <main className="universe">
+        <canvas ref={canvasRef} aria-label="可点击探索的记忆星球宇宙" />
+
+        <header className="u-head">
+          <div>
+            <div className="u-kicker">THE UNIVERSE WITHIN</div>
+            <h1 className="u-title">内心宇宙</h1>
+            <p className="u-sub">每一段记忆，都有自己的星球。</p>
+          </div>
+          <div className="u-switch" role="group" aria-label="视图切换">
+            <button type="button" className="is-active">
+              <Orbit size={14} /> 内心宇宙
+            </button>
+            <button type="button" onClick={goList}>
+              <ArrowLeft size={14} /> 返回 Blog
+            </button>
+          </div>
+        </header>
+
+        <div className="u-filters">
+          <button type="button" className={`u-chip ${moodFilter === 'all' ? 'is-active' : ''}`} onClick={() => setMoodFilter('all')}>
+            全部
+          </button>
+          {PALETTES.map((p) => (
+            <button
+              key={p.key}
+              type="button"
+              className={`u-chip ${moodFilter === p.key ? 'is-active' : ''}`}
+              onClick={() => setMoodFilter((prev) => (prev === p.key ? 'all' : p.key))}
+            >
+              <i style={{ background: p.color }} />
+              {p.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="u-count">{planets.length} MEMORY PLANETS · DRAG TO EXPLORE</div>
+
+        <div className="u-zoom">
+          <button
+            aria-label="缩小"
+            onClick={() => {
+              camera.current.targetZoom = clamp(camera.current.targetZoom * 0.82, 0.45, 2.5);
+              setZoom(Number(camera.current.targetZoom.toFixed(2)));
+            }}
+          >
+            <ZoomOut size={16} />
+          </button>
+          <span>{Math.round(zoom * 100)}%</span>
+          <button
+            aria-label="放大"
+            onClick={() => {
+              camera.current.targetZoom = clamp(camera.current.targetZoom * 1.2, 0.45, 2.5);
+              setZoom(Number(camera.current.targetZoom.toFixed(2)));
+            }}
+          >
+            <ZoomIn size={16} />
+          </button>
+        </div>
+
+        {planets.length === 0 && !loading && !error && (
+          <div className="u-empty">
+            <div>
+              <strong>你的第一颗记忆星球，正在等待诞生。</strong>
+              <p>
+                当你发布公开文章，它就会来到这里。
+                <br />
+                每一颗星球，都来自真实发生过的故事。
+              </p>
+            </div>
+          </div>
+        )}
+        {loading && <div className="u-empty"><div><strong>正在整理记忆……</strong></div></div>}
+        {error && <div className="u-empty"><div><strong>暂时无法读取记忆</strong><p>{error}</p></div></div>}
+
+        {selectedPlanet && (
+          <div className="u-panel-wrap" onClick={() => setSelected(null)}>
+            <aside className="u-panel" onClick={(e) => e.stopPropagation()}>
+              <div className="u-panel-top">
+                <span>MEMORY PLANET / {selectedPlanet.mood.label}</span>
+                <button onClick={() => setSelected(null)} aria-label="关闭">
+                  <X size={17} />
+                </button>
+              </div>
+              <div className="u-planet-preview" style={{ '--mood-glow': selectedPlanet.mood.tint }}>
+                <canvas ref={previewRef} width="190" height="190" />
+              </div>
+              <div className="u-mood" style={{ '--mood': selectedPlanet.mood.color, color: selectedPlanet.mood.color }}>
+                ● {selectedPlanet.mood.label} · 情绪星球
+              </div>
+              <h2>{selectedPlanet.title || '未命名的记忆'}</h2>
+              <div className="u-date">{visibleDate}</div>
+              <div className="u-excerpt">
+                {selectedPlanet.excerpt || String(selectedPlanet.body || '').replace(/<[^>]*>/g, ' ').slice(0, 520) || '这颗星球来自一段尚未写下摘要的记忆。'}
+              </div>
+              <div className="u-date">这颗星球上的元素</div>
+              <div className="u-objects">
+                {selectedPlanet.objects.map((o) => (
+                  <span className="u-object" key={o.name}>
+                    {o.icon} {o.name}
+                  </span>
+                ))}
+              </div>
+              <a
+                className="u-read"
+                href={`/post/${entryKey(selectedPlanet)}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate(`/post/${entryKey(selectedPlanet)}`);
+                }}
+              >
+                <BookOpen size={15} /> 阅读这段记忆 <ArrowUpRight size={14} />
+              </a>
+            </aside>
+          </div>
+        )}
+      </main>
+    </>
+  );
+}
+
+class GalaxyErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null };
+  }
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="u-crash">
+          MemoryGalaxyPage 渲染报错：
+          {'\n'}
+          {String(this.state.error?.stack || this.state.error?.message || this.state.error)}
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+export default function MemoryGalaxyPage(props) {
+  return (
+    <GalaxyErrorBoundary>
+      <MemoryGalaxyInner {...props} />
+    </GalaxyErrorBoundary>
+  );
+}

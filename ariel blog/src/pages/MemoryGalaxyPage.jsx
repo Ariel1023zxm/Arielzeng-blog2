@@ -55,7 +55,7 @@ const GALAXY_TILT = 0.46;
 const GALAXY_ROT = -0.5;
 
 function getText(e) {
-  return `${e?.title \vert{}\vert{} ''}${e?.tag || ''} ${e?.excerpt \vert{}\vert{} ''}${e?.body || ''}`;
+  return `${e?.title || ''} ${e?.tag || ''} ${e?.excerpt || ''} ${e?.body || ''}`;
 }
 
 function moodOf(e) {
@@ -188,8 +188,39 @@ function buildNebulaDeposit(planets) {
 
   // 银河系核球（暖金）+ 旋臂（蓝紫/青）
   const core = ctx.createRadialGradient(0, 0, 6, 0, 0, 320);
-  core.addColorStop(0, `rgba(255, 232, 186, ${(0.28 * growth).toFixed(3)})`); core.addColorStop(0.36, `rgba(212, 166, 112, ${(0.14 * growth).toFixed(3)})`);
-  core.addColorStop(0.75, `rgba(74, 122, 198, ${(0.08 * growth).toFixed(3)})`); core.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = core; ctx.beginPath(); ctx.arc(0, 0, 320, 0, Math.PI * 2); ctx.fill();  planets.forEach((p, idx) => { for (let k = 0; k < 6; k += 1) { const theta = p.theta + k * 0.14 + (rand(p.seed + k * 17) - 0.5) * 0.28; const dist = clamp(p.dist + (rand(p.seed + k * 29) - 0.5) * 58, 20, 480); const px = Math.cos(theta) * dist; const py = Math.sin(theta) * dist; const rad = 36 + rand(p.seed + k * 37) * 58; const g = ctx.createRadialGradient(px, py, 2, px, py, rad); const c = idx \% 2 === 0 ? 'rgba(72, 134, 214,' : 'rgba(138, 102, 198,'; g.addColorStop(0, `${c}${(0.075 * growth).toFixed(3)})`); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(px, py, rad, 0, Math.PI * 2); ctx.fill(); } });  ctx.globalCompositeOperation = 'source-over'; for (let i = 0; i < Math.min(220, 48 + planets.length * 6); i += 1) { const frac = rand(i * 19 + 301); const dist = 54 + frac * 370; const theta = (i \% 2) * Math.PI + frac * 3.8 + 0.25; ctx.fillStyle = `rgba(3, 5, 11, ${(0.26 * growth).toFixed(3)})`;
+  core.addColorStop(0, `rgba(255, 232, 186, ${(0.28 * growth).toFixed(3)})`);
+  core.addColorStop(0.36, `rgba(212, 166, 112, ${(0.14 * growth).toFixed(3)})`);
+  core.addColorStop(0.75, `rgba(74, 122, 198, ${(0.08 * growth).toFixed(3)})`);
+  core.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = core;
+  ctx.beginPath();
+  ctx.arc(0, 0, 320, 0, Math.PI * 2);
+  ctx.fill();
+
+  planets.forEach((p, idx) => {
+    for (let k = 0; k < 6; k += 1) {
+      const theta = p.theta + k * 0.14 + (rand(p.seed + k * 17) - 0.5) * 0.28;
+      const dist = clamp(p.dist + (rand(p.seed + k * 29) - 0.5) * 58, 20, 480);
+      const px = Math.cos(theta) * dist;
+      const py = Math.sin(theta) * dist;
+      const rad = 36 + rand(p.seed + k * 37) * 58;
+      const g = ctx.createRadialGradient(px, py, 2, px, py, rad);
+      const c = idx % 2 === 0 ? 'rgba(72, 134, 214,' : 'rgba(138, 102, 198,';
+      g.addColorStop(0, `${c}${(0.075 * growth).toFixed(3)})`);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(px, py, rad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  });
+
+  ctx.globalCompositeOperation = 'source-over';
+  for (let i = 0; i < Math.min(220, 48 + planets.length * 6); i += 1) {
+    const frac = rand(i * 19 + 301);
+    const dist = 54 + frac * 370;
+    const theta = (i % 2) * Math.PI + frac * 3.8 + 0.25;
+    ctx.fillStyle = `rgba(3, 5, 11, ${(0.26 * growth).toFixed(3)})`;
     ctx.beginPath();
     ctx.ellipse(Math.cos(theta) * dist, Math.sin(theta) * dist, 24 + frac * 34, 5 + frac * 9, theta + Math.PI / 2, 0, Math.PI * 2);
     ctx.fill();
@@ -448,4 +479,410 @@ const CSS = `
 .u-switch button.is-active{background:#192738;color:#f2f5f9;font-weight:600}
 .u-filters{position:absolute;z-index:3;left:clamp(20px,4vw,54px);bottom:54px;display:flex;gap:6px;flex-wrap:wrap}
 .u-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;border:1px solid #243345;background:#080e18c9;color:#c5d1df;font-size:11px;cursor:pointer}
-.u-chip.is-active{border-color:#
+.u-chip.is-active{border-color:#93b0cf;color:#fff;background:#162231}
+.u-chip i{width:7px;height:7px;border-radius:50%}
+.u-count{position:absolute;z-index:3;left:clamp(20px,4vw,54px);bottom:24px;color:#73869c;font:11px monospace;letter-spacing:.1em}
+.u-zoom{position:absolute;z-index:3;right:24px;bottom:24px;display:flex;gap:6px;align-items:center}.u-zoom button{width:38px;height:38px;display:grid;place-items:center;background:#080e18d9;border:1px solid #263547;color:#e2e9f2;cursor:pointer}.u-zoom span{font:10px monospace;color:#8d9fb3;min-width:38px;text-align:center}
+.u-panel-wrap{position:absolute;z-index:6;inset:0;display:flex;background:#02040988;backdrop-filter:blur(6px)}.u-panel{width:min(430px,100%);height:100%;overflow:auto;padding:30px clamp(22px,4vw,42px);background:linear-gradient(155deg,#0d1522f7,#050911fa);border-right:1px solid #253447;box-shadow:20px 0 80px #000a}.u-panel-top{display:flex;justify-content:space-between;align-items:center;color:#879bb2;font:10px monospace;letter-spacing:.16em}.u-panel-top button{background:transparent;border:1px solid #253447;color:#e2e9f2;width:36px;height:36px;cursor:pointer}.u-planet-preview{height:205px;display:grid;place-items:center;margin:20px 0 14px;position:relative}.u-planet-preview:before{content:'';position:absolute;width:190px;height:190px;border-radius:50%;background:var(--mood-glow);filter:blur(32px)}.u-planet-preview canvas{position:relative;width:190px;height:190px}.u-mood{font:10px monospace;letter-spacing:.16em;color:var(--mood)}.u-panel h2{font:400 28px/1.35 Georgia,serif;color:#f2f5f9;margin:12px 0}.u-date{font:11px monospace;color:#73869c}.u-excerpt{font:16px/1.9 Georgia,serif;color:#bcc8d6;white-space:pre-wrap;margin:24px 0}.u-objects{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 24px}.u-object{padding:7px 10px;border:1px solid #253447;border-radius:20px;color:#c5d1df;font-size:12px}.u-read{display:inline-flex;gap:9px;align-items:center;background:#e4ebf3;color:#08101b;padding:12px 16px;text-decoration:none;font-size:13px}.u-empty{position:absolute;z-index:2;inset:0;display:grid;place-items:center;text-align:center;color:#95a8be;pointer-events:none}.u-empty strong{display:block;font:26px Georgia,serif;color:#e5ecf4;margin-bottom:10px}.u-empty p{font-size:12px;line-height:1.8;max-width:300px}
+.u-crash{min-height:100svh;background:#090d16;color:#f3d2d2;padding:32px;font-family:monospace;white-space:pre-wrap}
+@media(max-width:640px){.universe{min-height:560px}.u-head{padding:18px}.u-sub{max-width:220px;line-height:1.6}.u-filters{bottom:48px;left:18px}.u-count{left:18px;bottom:18px}.u-zoom{right:16px;bottom:16px}.u-panel{width:100%;border-right:0}.u-planet-preview{height:180px}}
+`;
+
+function MemoryGalaxyInner({ onExitToHome }) {
+  const navigate = useNavigate();
+  const bgCanvasRef = useRef(null);
+  const glCanvasRef = useRef(null);
+  const previewRef = useRef(null);
+  const frameRef = useRef(0);
+  const camera = useRef({ x: 0, y: 0, zoom: 1, targetZoom: 1 });
+  const drag = useRef(null);
+
+  const [entries, setEntries] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [selected, setSelected] = useState(null);
+  const [moodFilter, setMoodFilter] = useState('all');
+  const [zoom, setZoom] = useState(1);
+
+  useEffect(() => {
+    let alive = true;
+    fetchPublicEntries()
+      .then((data) => {
+        if (alive) setEntries(Array.isArray(data) ? data : []);
+      })
+      .catch((err) => {
+        if (alive) setError(err?.message || '读取公开文章失败');
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const planets = useMemo(() => seedPlanets(entries), [entries]);
+  const selectedPlanet = selected
+    ? planets.find((p, i) => String(p.id ?? p.slug ?? p.title ?? i) === String(selected))
+    : null;
+
+  const drawPreview = useCallback(() => {
+    const c = previewRef.current;
+    if (!c) return;
+    if (!c._glRenderer) c._glRenderer = createWebGLPlanetRenderer(c);
+    const r = c._glRenderer;
+    if (!r || !selectedPlanet) return;
+    r.clear();
+    r.draw(95, 95, 39, selectedPlanet, performance.now() * 0.00045, true, false);
+  }, [selectedPlanet]);
+
+  useEffect(() => {
+    let raf = 0;
+    const animate = () => {
+      drawPreview();
+      raf = requestAnimationFrame(animate);
+    };
+    if (selectedPlanet) raf = requestAnimationFrame(animate);
+    return () => cancelAnimationFrame(raf);
+  }, [drawPreview, selectedPlanet]);
+
+  useEffect(() => {
+    const bgCanvas = bgCanvasRef.current;
+    const glCanvas = glCanvasRef.current;
+    if (!bgCanvas || !glCanvas) return;
+    const bgCtx = bgCanvas.getContext('2d');
+    if (!bgCtx) return;
+    const glRenderer = createWebGLPlanetRenderer(glCanvas);
+
+    let w = 0;
+    let h = 0;
+    let last = 0;
+    let elapsed = 0;
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+    const bgStars = Array.from({ length: 520 }, (_, i) => ({
+      nx: rand(i + 501),
+      ny: rand(i + 901),
+      alpha: 0.12 + rand(i + 1301) * 0.65,
+      r: 0.3 + rand(i + 1701) * 1.1,
+      phase: rand(i + 2101) * Math.PI * 2,
+      warm: i % 4 === 0,
+    }));
+    const deposit = buildNebulaDeposit(planets);
+
+    const resize = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.6);
+      w = bgCanvas.clientWidth || window.innerWidth;
+      h = bgCanvas.clientHeight || window.innerHeight;
+      bgCanvas.width = Math.round(w * dpr);
+      bgCanvas.height = Math.round(h * dpr);
+      bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      glCanvas.width = Math.round(w * dpr);
+      glCanvas.height = Math.round(h * dpr);
+    };
+    resize();
+    window.addEventListener('resize', resize);
+
+    const onDown = (e) => {
+      if (e.button !== undefined && e.button !== 0) return;
+      drag.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, cx: camera.current.x, cy: camera.current.y, moved: false };
+      try {
+        glCanvas.setPointerCapture(e.pointerId);
+      } catch {}
+    };
+
+    const onMove = (e) => {
+      const d = drag.current;
+      if (!d || d.pointerId !== e.pointerId) return;
+      const dx = e.clientX - d.x;
+      const dy = e.clientY - d.y;
+      if (Math.hypot(dx, dy) > 7) d.moved = true;
+      if (d.moved) {
+        camera.current.x = d.cx - dx / camera.current.zoom;
+        camera.current.y = d.cy - dy / camera.current.zoom;
+      }
+    };
+
+    const onUp = (e) => {
+      const d = drag.current;
+      if (!d || d.pointerId !== e.pointerId) return;
+      drag.current = null;
+      if (d.moved) return;
+      const rect = glCanvas.getBoundingClientRect();
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      const cam = camera.current;
+      const t = frameRef.current;
+      let bestKey = '';
+      let bestDistance = Infinity;
+
+      planets.forEach((p, i) => {
+        if (moodFilter !== 'all' && p.mood.key !== moodFilter) return;
+        const pos = toGalaxyCoords(p.dist, p.theta + t * 0.008);
+        const px = (pos.x - cam.x) * cam.zoom + w / 2;
+        const py = (pos.y - cam.y) * cam.zoom + h / 2;
+        const hitRadius = Math.max(p.r * cam.zoom + 14, 32);
+        const distance = Math.hypot(sx - px, sy - py);
+        if (distance <= hitRadius && distance < bestDistance) {
+          bestKey = String(p.id ?? p.slug ?? p.title ?? i);
+          bestDistance = distance;
+        }
+      });
+      if (bestKey) setSelected(bestKey);
+    };
+
+    const onCancel = (e) => {
+      if (drag.current?.pointerId === e.pointerId) drag.current = null;
+    };
+
+    const onWheel = (e) => {
+      e.preventDefault();
+      camera.current.targetZoom = clamp(camera.current.targetZoom * (e.deltaY > 0 ? 0.9 : 1.1), 0.45, 2.5);
+      setZoom(Number(camera.current.targetZoom.toFixed(2)));
+    };
+
+    glCanvas.addEventListener('pointerdown', onDown);
+    glCanvas.addEventListener('pointermove', onMove);
+    glCanvas.addEventListener('pointerup', onUp);
+    glCanvas.addEventListener('pointercancel', onCancel);
+    glCanvas.addEventListener('wheel', onWheel, { passive: false });
+
+    const render = (ts) => {
+      if (!w || !h) {
+        resize();
+        frameId = requestAnimationFrame(render);
+        return;
+      }
+      if (last) elapsed = Math.min((ts - last) / 1000, 0.04);
+      last = ts;
+      if (!reduced) frameRef.current += elapsed;
+      const t = frameRef.current;
+
+      bgCtx.fillStyle = '#03060d';
+      bgCtx.fillRect(0, 0, w, h);
+
+      const cam = camera.current;
+      cam.zoom += (cam.targetZoom - cam.zoom) * 0.12;
+
+      for (const s of bgStars) {
+        const tw = 0.72 + Math.sin(t * 0.8 + s.phase) * 0.28;
+        bgCtx.fillStyle = s.warm
+          ? `rgba(248, 224, 184, ${(s.alpha * tw).toFixed(3)})`
+          : `rgba(198, 222, 248, ${(s.alpha * tw).toFixed(3)})`;
+        bgCtx.beginPath();
+        bgCtx.arc(s.nx * w, s.ny * h, s.r, 0, Math.PI * 2);
+        bgCtx.fill();
+      }
+
+      if (deposit) {
+        bgCtx.save();
+        bgCtx.translate(w / 2, h / 2);
+        bgCtx.scale(cam.zoom, cam.zoom);
+        bgCtx.rotate(t * 0.008);
+        bgCtx.translate(-cam.x, -cam.y);
+        bgCtx.globalAlpha = clamp(0.45 + planets.length / 22, 0.45, 0.96);
+        bgCtx.drawImage(deposit, -deposit.width / 2, -deposit.height / 2);
+        bgCtx.restore();
+      }
+
+      if (glRenderer) {
+        glRenderer.clear();
+        planets.forEach((p, i) => {
+          const pos = toGalaxyCoords(p.dist, p.theta + t * 0.008);
+          const x = (pos.x - cam.x) * cam.zoom + w / 2;
+          const y = (pos.y - cam.y) * cam.zoom + h / 2;
+          const r = p.r * cam.zoom;
+          if (x < -r * 5 || x > w + r * 5 || y < -r * 5 || y > h + r * 5) return;
+          const key = String(p.id ?? p.slug ?? p.title ?? i);
+          const dimmed = moodFilter !== 'all' && p.mood.key !== moodFilter;
+          glRenderer.draw(x, y, r, p, t * p.speed, key === selected, dimmed);
+        });
+      }
+
+      frameId = requestAnimationFrame(render);
+    };
+
+    let frameId = requestAnimationFrame(render);
+    return () => {
+      cancelAnimationFrame(frameId);
+      window.removeEventListener('resize', resize);
+      glCanvas.removeEventListener('pointerdown', onDown);
+      glCanvas.removeEventListener('pointermove', onMove);
+      glCanvas.removeEventListener('pointerup', onUp);
+      glCanvas.removeEventListener('pointercancel', onCancel);
+      glCanvas.removeEventListener('wheel', onWheel);
+    };
+  }, [planets, selected, moodFilter]);
+
+  useEffect(() => {
+    const key = (e) => {
+      if (e.key === 'Escape') setSelected(null);
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, []);
+
+  const goList = () => {
+    try {
+      sessionStorage.setItem('memory_galaxy_dismissed', '1');
+    } catch {}
+    if (onExitToHome) onExitToHome();
+    else navigate('/');
+  };
+
+  const visibleDate = selectedPlanet ? dateOf(selectedPlanet) : '';
+
+  return (
+    <>
+      <style>{CSS}</style>
+      <main className="universe">
+        <canvas ref={bgCanvasRef} className="u-bg" aria-hidden="true" />
+        <canvas ref={glCanvasRef} className="u-gl" aria-label="可点击探索的记忆星球宇宙" />
+
+        <header className="u-head">
+          <div>
+            <div className="u-kicker">THE UNIVERSE WITHIN</div>
+            <h1 className="u-title">内心宇宙</h1>
+            <p className="u-sub">每一段记忆，都有自己的星球。</p>
+          </div>
+          <div className="u-switch" role="group" aria-label="视图切换">
+            <button type="button" className="is-active">
+              <Orbit size={14} /> 内心宇宙
+            </button>
+            <button type="button" onClick={goList}>
+              <ArrowLeft size={14} /> 返回 Blog
+            </button>
+          </div>
+        </header>
+
+        <div className="u-filters">
+          <button type="button" className={`u-chip ${moodFilter === 'all' ? 'is-active' : ''}`} onClick={() => setMoodFilter('all')}>
+            全部
+          </button>
+          {PALETTES.map((p) => (
+            <button
+              key={p.key}
+              type="button"
+              className={`u-chip ${moodFilter === p.key ? 'is-active' : ''}`}
+              onClick={() => setMoodFilter((prev) => (prev === p.key ? 'all' : p.key))}
+            >
+              <i style={{ background: p.color }} />
+              {p.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="u-count">{planets.length} MEMORY PLANETS · DRAG TO EXPLORE</div>
+
+        <div className="u-zoom">
+          <button
+            aria-label="缩小"
+            onClick={() => {
+              camera.current.targetZoom = clamp(camera.current.targetZoom * 0.82, 0.45, 2.5);
+              setZoom(Number(camera.current.targetZoom.toFixed(2)));
+            }}
+          >
+            <ZoomOut size={16} />
+          </button>
+          <span>{Math.round(zoom * 100)}%</span>
+          <button
+            aria-label="放大"
+            onClick={() => {
+              camera.current.targetZoom = clamp(camera.current.targetZoom * 1.2, 0.45, 2.5);
+              setZoom(Number(camera.current.targetZoom.toFixed(2)));
+            }}
+          >
+            <ZoomIn size={16} />
+          </button>
+        </div>
+
+        {planets.length === 0 && !loading && !error && (
+          <div className="u-empty">
+            <div>
+              <strong>你的第一颗记忆星球，正在等待诞生。</strong>
+              <p>
+                当你发布公开文章，它就会来到这里。
+                <br />
+                每一颗星球，都来自真实发生过的故事。
+              </p>
+            </div>
+          </div>
+        )}
+        {loading && <div className="u-empty"><div><strong>正在整理记忆……</strong></div></div>}
+        {error && <div className="u-empty"><div><strong>暂时无法读取记忆</strong><p>{error}</p></div></div>}
+
+        {selectedPlanet && (
+          <div className="u-panel-wrap" onClick={() => setSelected(null)}>
+            <aside className="u-panel" onClick={(e) => e.stopPropagation()}>
+              <div className="u-panel-top">
+                <span>{selectedPlanet.archetype.name} / {selectedPlanet.mood.label}</span>
+                <button onClick={() => setSelected(null)} aria-label="关闭">
+                  <X size={17} />
+                </button>
+              </div>
+              <div className="u-planet-preview" style={{ '--mood-glow': selectedPlanet.mood.tint }}>
+                <canvas ref={previewRef} width="190" height="190" />
+              </div>
+              <div className="u-mood" style={{ '--mood': selectedPlanet.mood.color, color: selectedPlanet.mood.color }}>
+                ● {selectedPlanet.archetype.name} · {selectedPlanet.mood.label}情绪
+              </div>
+              <h2>{selectedPlanet.title || '未命名的记忆'}</h2>
+              <div className="u-date">{visibleDate}</div>
+              <div className="u-excerpt">
+                {selectedPlanet.excerpt || String(selectedPlanet.body || '').replace(/<[^>]*>/g, ' ').slice(0, 520) || '这颗星球来自一段尚未写下摘要的记忆。'}
+              </div>
+              <div className="u-date">这颗星球上的元素</div>
+              <div className="u-objects">
+                {selectedPlanet.objects.map((o) => (
+                  <span className="u-object" key={o.name}>
+                    {o.icon} {o.name}
+                  </span>
+                ))}
+              </div>
+              <a
+                className="u-read"
+                href={`/post/${entryKey(selectedPlanet)}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate(`/post/${entryKey(selectedPlanet)}`);
+                }}
+              >
+                <BookOpen size={15} /> 阅读这段记忆 <ArrowUpRight size={14} />
+              </a>
+            </aside>
+          </div>
+        )}
+      </main>
+    </>
+  );
+}
+
+class GalaxyErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null };
+  }
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="u-crash">
+          MemoryGalaxyPage 渲染报错：
+          {'\n'}
+          {String(this.state.error?.stack || this.state.error?.message || this.state.error)}
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+export default function MemoryGalaxyPage(props) {
+  return (
+    <GalaxyErrorBoundary>
+      <MemoryGalaxyInner {...props} />
+    </GalaxyErrorBoundary>
+  );
+}

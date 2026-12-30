@@ -754,3 +754,84 @@ function MemoryGalaxyInner({ onExitToHome }) {
                 <br />
                 每一颗星球，都来自真实发生过的故事。
               </p>
+            </div>
+          </div>
+        )}
+        {loading && <div className="u-empty"><div><strong>正在整理记忆……</strong></div></div>}
+        {error && <div className="u-empty"><div><strong>暂时无法读取记忆</strong><p>{error}</p></div></div>}
+
+        {selectedPlanet && (
+          <div className="u-panel-wrap" onClick={() => setSelected(null)}>
+            <aside className="u-panel" onClick={(e) => e.stopPropagation()}>
+              <div className="u-panel-top">
+                <span>MEMORY PLANET / {selectedPlanet.mood.label}</span>
+                <button onClick={() => setSelected(null)} aria-label="关闭">
+                  <X size={17} />
+                </button>
+              </div>
+              <div className="u-planet-preview" style={{ '--mood-glow': selectedPlanet.mood.tint }}>
+                <canvas ref={previewRef} width="190" height="190" />
+              </div>
+              <div className="u-mood" style={{ '--mood': selectedPlanet.mood.chip, color: selectedPlanet.mood.chip }}>
+                ● {selectedPlanet.mood.label} · 情绪星球
+              </div>
+              <h2>{selectedPlanet.title || '未命名的记忆'}</h2>
+              <div className="u-date">{visibleDate}</div>
+              <div className="u-excerpt">
+                {selectedPlanet.excerpt || String(selectedPlanet.body || '').replace(/<[^>]*>/g, ' ').slice(0, 520) || '这颗星球来自一段尚未写下摘要的记忆。'}
+              </div>
+              <div className="u-date">这颗星球上的元素</div>
+              <div className="u-objects">
+                {selectedPlanet.objects.map((o) => (
+                  <span className="u-object" key={o.name}>
+                    {o.icon} {o.name}
+                  </span>
+                ))}
+              </div>
+              <a
+                className="u-read"
+                href={`/post/${entryKey(selectedPlanet)}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate(`/post/${entryKey(selectedPlanet)}`);
+                }}
+              >
+                <BookOpen size={15} /> 阅读这段记忆 <ArrowUpRight size={14} />
+              </a>
+            </aside>
+          </div>
+        )}
+      </main>
+    </>
+  );
+}
+
+class GalaxyErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null };
+  }
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="u-crash">
+          MemoryGalaxyPage 渲染报错：
+          {'\n'}
+          {String(this.state.error?.stack || this.state.error?.message || this.state.error)}
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+export default function MemoryGalaxyPage(props) {
+  return (
+    <GalaxyErrorBoundary>
+      <MemoryGalaxyInner {...props} />
+    </GalaxyErrorBoundary>
+  );
+}

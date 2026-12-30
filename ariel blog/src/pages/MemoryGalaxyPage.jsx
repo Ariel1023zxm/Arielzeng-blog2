@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, ArrowUpRight, BookOpen, Orbit, X, ZoomIn, ZoomOut } from 'lucide-react';
-import * as THREE from 'three';
 import { entryKey, fetchPublicEntries } from '../lib/data';
 
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
@@ -19,15 +18,15 @@ const rand = (n) => {
   return x - Math.floor(x);
 };
 
-// 真实天体原型：太阳、地球、月球、火星、木星、土星（带环）、海王星/天王星
+// 真实天体原型（0 恒星, 1 类地, 2 岩质月, 3 赤铁, 4 气态巨星, 5 环系星, 6 冰巨星）
 const ARCHETYPES = [
-  { id: 'sun', name: '恒星', chip: '#f4c56a', base: '#ff9d2e', sec: '#fff1b8', rim: '#ffae42', emissive: 1.0, ring: false },
-  { id: 'earth', name: '类地星', chip: '#4f93c8', base: '#1e4c85', sec: '#4a7a4f', rim: '#6bb8ff', emissive: 0.0, ring: false },
-  { id: 'moon', name: '岩质月', chip: '#aeb4bc', base: '#8d9299', sec: '#52565c', rim: '#c7cdd6', emissive: 0.0, ring: false },
-  { id: 'mars', name: '赤铁星', chip: '#c96c49', base: '#b55635', sec: '#6b2e1c', rim: '#e07a52', emissive: 0.0, ring: false },
-  { id: 'jupiter', name: '气态巨星', chip: '#cfa172', base: '#c99c6e', sec: '#7d5036', rim: '#e6c39c', emissive: 0.0, ring: false },
-  { id: 'saturn', name: '环系星', chip: '#d8be8e', base: '#d6bc8b', sec: '#9e855c', rim: '#f0ddb6', emissive: 0.0, ring: true },
-  { id: 'neptune', name: '冰巨星', chip: '#5587d8', base: '#2c5fb8', sec: '#68b0e8', rim: '#7ab8ff', emissive: 0.0, ring: false },
+  { id: 0, name: '恒星', chip: '#f4c56a', base: [0.98, 0.72, 0.28], sec: [1.0, 0.94, 0.76], rim: [1.0, 0.62, 0.18] },
+  { id: 1, name: '类地星', chip: '#4f93c8', base: [0.16, 0.42, 0.76], sec: [0.32, 0.58, 0.34], rim: [0.46, 0.76, 1.0] },
+  { id: 2, name: '岩质月', chip: '#aeb4bc', base: [0.58, 0.60, 0.64], sec: [0.28, 0.30, 0.34], rim: [0.80, 0.84, 0.90] },
+  { id: 3, name: '赤铁星', chip: '#c96c49', base: [0.72, 0.34, 0.21], sec: [0.38, 0.17, 0.12], rim: [0.94, 0.52, 0.34] },
+  { id: 4, name: '气态巨星', chip: '#cfa172', base: [0.80, 0.60, 0.42], sec: [0.46, 0.29, 0.20], rim: [0.94, 0.80, 0.64] },
+  { id: 5, name: '环系星', chip: '#d8be8e', base: [0.82, 0.71, 0.52], sec: [0.54, 0.45, 0.34], rim: [0.95, 0.86, 0.70] },
+  { id: 6, name: '冰巨星', chip: '#5587d8', base: [0.24, 0.48, 0.86], sec: [0.52, 0.78, 0.96], rim: [0.60, 0.85, 1.0] },
 ];
 
 const PALETTES = [
@@ -63,7 +62,7 @@ function moodOf(e) {
     score: p.words.reduce((acc, w) => acc + (t.includes(w.toLowerCase()) ? 1 : 0), 0),
   }));
   scores.sort((a, b) => b.score - a.score);
-  return scores[0]?.score > 0 ? scores[0].palette : PALETYPES[1];
+  return scores[0]?.score > 0 ? scores[0].palette : PALETTES[1];
 }
 
 function archetypeOf(e, mood, seed) {
@@ -94,144 +93,17 @@ function dateOf(e) {
   return '一段记忆';
 }
 
-// 为每颗 3D 球体生成高分辨率无缝程序贴图
-function makePlanetTexture(arch, seed) {
-  const w = 512;
-  const h = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d');
-
-  ctx.fillStyle = arch.base;
-  ctx.fillRect(0, 0, w, h);
-
-  if (arch.id === 'sun') {
-    const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, '#ff8f1f');
-    g.addColorStop(0.5, '#ffd46e');
-    g.addColorStop(1, '#ff7b00');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
-    for (let i = 0; i < 420; i += 1) {
-      const x = rand(seed + i * 3.1) * w;
-      const y = rand(seed + i * 7.3) * h;
-      const r = 4 + rand(seed + i * 11.7) * 24;
-      ctx.fillStyle = i % 6 === 0 ? 'rgba(180,60,10,0.28)' : 'rgba(255,248,200,0.22)';
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  } else if (arch.id === 'jupiter' || arch.id === 'saturn' || arch.id === 'neptune') {
-    for (let y = 0; y < h; y += 2) {
-      const lat = y / h;
-      const wave = Math.sin(lat * Math.PI * (arch.id === 'neptune' ? 7 : 14) + rand(seed + y) * 0.4) * 0.5 + 0.5;
-      ctx.fillStyle = wave > 0.5 ? arch.base : arch.sec;
-      ctx.globalAlpha = 0.25 + wave * 0.55;
-      ctx.fillRect(0, y, w, 3);
-    }
-    ctx.globalAlpha = 1;
-    // 大风暴斑
-    if (arch.id === 'jupiter') {
-      ctx.fillStyle = 'rgba(176, 82, 54, 0.72)';
-      ctx.beginPath();
-      ctx.ellipse(w * 0.38, h * 0.62, 26, 14, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  } else if (arch.id === 'earth') {
-    // 海洋底 + 大陆块 + 极冠 + 白云
-    for (let i = 0; i < 90; i += 1) {
-      const x = rand(seed + i * 5.7) * w;
-      const y = 30 + rand(seed + i * 9.1) * (h - 60);
-      const rx = 14 + rand(seed + i * 13.3) * 42;
-      const ry = 8 + rand(seed + i * 17.9) * 26;
-      ctx.fillStyle = i % 3 === 0 ? '#6e8c58' : '#3d6e47';
-      ctx.globalAlpha = 0.65;
-      ctx.beginPath();
-      ctx.ellipse(x, y, rx, ry, rand(seed + i) * Math.PI, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 0.45;
-    for (let i = 0; i < 120; i += 1) {
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.ellipse(rand(seed + 900 + i) * w, rand(seed + 1100 + i) * h, 18 + rand(i) * 32, 4 + rand(i * 2) * 7, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 0.85;
-    ctx.fillStyle = '#eaf2f8';
-    ctx.fillRect(0, 0, w, 16);
-    ctx.fillRect(0, h - 16, w, 16);
-  } else {
-    // 月球 / 火星环形山
-    for (let i = 0; i < 240; i += 1) {
-      const x = rand(seed + i * 4.3) * w;
-      const y = rand(seed + i * 8.9) * h;
-      const r = 3 + rand(seed + i * 15.1) * 18;
-      ctx.fillStyle = i % 2 === 0 ? arch.sec : 'rgba(255,255,255,0.09)';
-      ctx.globalAlpha = 0.35;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-  ctx.globalAlpha = 1;
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
-}
-
-function makeGlowSpriteTexture(hexColor = '#ffffff') {
-  const size = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  const g = ctx.createRadialGradient(size / 2, size / 2, 2, size / 2, size / 2, size / 2);
-  g.addColorStop(0, hexColor);
-  g.addColorStop(0.28, `${hexColor}88`);
-  g.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, size, size);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function makeRingTexture() {
-  const w = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = 16;
-  const ctx = canvas.getContext('2d');
-  for (let x = 0; x < w; x += 1) {
-    const t = x / w;
-    // 卡西尼缝
-    const cassini = Math.abs(t - 0.62) < 0.04 ? 0.08 : 1.0;
-    const band = (0.45 + 0.55 * Math.sin(t * 48)) * Math.sin(t * Math.PI);
-    ctx.fillStyle = `rgba(226, 206, 172, ${(band * cassini * 0.85).toFixed(3)})`;
-    ctx.fillRect(x, 0, 1, 16);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
 function seedPlanets(entries) {
-  const total = entries.length;
   return entries.map((e, i) => {
     const h = hash(e?.id ?? e?.slug ?? e?.title ?? i);
     const mood = moodOf(e);
     const archetype = archetypeOf(e, mood, h);
-    // 分配到不同引力轨道半径上，杜绝重叠成串珠
-    const orbitRadius = 9.5 + i * 2.85 + rand(h + 17) * 1.4;
-    const angle = (i * 2.39996) + rand(h + 29) * 0.6; // 黄金角分布，永远分散
-    const inclination = (rand(h + 37) - 0.5) * 0.14;
+    const orbitRadius = 9.5 + i * 2.8 + rand(h + 17) * 1.3;
+    const angle = i * 2.39996 + rand(h + 29) * 0.5;
+    const inclination = (rand(h + 37) - 0.5) * 0.16;
     const bodyLen = String(e?.body || e?.excerpt || '').length;
-    const size = (archetype.id === 'sun' ? 1.55 : archetype.id === 'jupiter' ? 1.35 : 0.85) + rand(h + 23) * 0.45 + clamp(Math.sqrt(bodyLen) * 0.025, 0, 0.45);
-    // 开普勒第三定律近似：内圈公转快，外圈公转慢
-    const orbitSpeed = 2.4 / Math.pow(orbitRadius, 1.05);
+    const size = (archetype.id === 0 ? 1.55 : archetype.id === 4 ? 1.32 : 0.88) + rand(h + 23) * 0.42 + clamp(Math.sqrt(bodyLen) * 0.022, 0, 0.42);
+    const orbitSpeed = 2.6 / Math.pow(orbitRadius, 1.05);
     const spinSpeed = 0.25 + rand(h + 43) * 0.45;
     return {
       ...e,
@@ -245,17 +117,201 @@ function seedPlanets(entries) {
       size,
       orbitSpeed,
       spinSpeed,
-      tilt: (rand(h + 59) - 0.5) * 0.55,
+      tilt: (rand(h + 59) - 0.5) * 0.5,
       seed: h,
-      index: i,
     };
   });
 }
 
+// 极简 3D 向量与透视投影工具（零依赖）
+function project3D(pos, camPos, forward, right, up, fovRad, aspect, width, height) {
+  const dx = pos[0] - camPos[0];
+  const dy = pos[1] - camPos[1];
+  const dz = pos[2] - camPos[2];
+  const cx = dx * right[0] + dy * right[1] + dz * right[2];
+  const cy = dx * up[0] + dy * up[1] + dz * up[2];
+  const cz = dx * forward[0] + dy * forward[1] + dz * forward[2];
+  if (cz <= 0.2) return null;
+  const tanHalf = Math.tan(fovRad * 0.5);
+  const sx = (cx / (cz * tanHalf * aspect)) * 0.5 + 0.5;
+  const sy = (-cy / (cz * tanHalf)) * 0.5 + 0.5;
+  return { x: sx * width, y: sy * height, z: cz, scale: 1 / (cz * tanHalf) };
+}
+
+const VERT_SRC = `
+attribute vec2 aPos;
+varying vec2 vUv;
+void main() {
+  vUv = aPos * 0.5 + 0.5;
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}
+`;
+
+const FRAG_SRC = `
+precision mediump float;
+varying vec2 vUv;
+uniform float uTime;
+uniform float uSeed;
+uniform float uArchetype;
+uniform float uTilt;
+uniform float uDimmed;
+uniform vec3 uBase;
+uniform vec3 uSec;
+uniform vec3 uRim;
+uniform vec3 uLightDir;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(127.1, 311.7));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+float noise2(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x), mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float fbm(vec2 p) {
+  float v = 0.0; float a = 0.52;
+  for (int i = 0; i < 4; i++) { v += a * noise2(p); p = p * 2.06 + vec2(13.7, 29.1); a *= 0.48; }
+  return v;
+}
+
+void main() {
+  vec2 p = (vUv - 0.5) * 5.2;
+  float c = cos(uTilt); float s = sin(uTilt);
+  vec2 pr = mat2(c, -s, s, c) * p;
+  vec3 col = vec3(0.0);
+  float alpha = 0.0;
+
+  if (abs(uArchetype - 5.0) < 0.4) {
+    float rDist = length(vec2(pr.x, pr.y * 3.8));
+    float edgeFade = 1.0 - smoothstep(1.85, 2.35, length(p));
+    float ringBand = smoothstep(1.24, 1.35, rDist) * (1.0 - smoothstep(1.84, 2.06, rDist));
+    float cassini = 1.0 - 0.65 * exp(-pow((rDist - 1.62) * 28.0, 2.0));
+    float shadow = 1.0 - 0.78 * exp(-pow((pr.x + 0.35) * 2.3, 2.0)) * step(pr.y, 0.2);
+    float ringA = ringBand * cassini * edgeFade * 0.46 * shadow;
+    col += mix(uRim, vec3(0.88, 0.82, 0.70), 0.5) * ringA;
+    alpha = max(alpha, ringA);
+  }
+
+  float r2 = dot(p, p);
+  if (r2 < 1.0) {
+    float z = sqrt(1.0 - r2);
+    vec3 n = normalize(vec3(p.x, p.y, z));
+    float lon = atan(n.x, n.z) + uTime * 0.14 + uSeed * 6.2831;
+    float lat = asin(clamp(n.y, -1.0, 1.0));
+    vec3 surfCol = uBase;
+    float diff = 1.0;
+    float ambient = 0.05;
+
+    if (abs(uArchetype - 0.0) < 0.4) {
+      float gran = fbm(vec2(lon * 4.2 + uTime * 0.25, lat * 8.5 + uSeed * 12.0));
+      surfCol = mix(uRim * 0.78, uSec * 1.25, gran);
+      diff = 0.75 + 0.35 * z;
+      ambient = 0.35;
+    } else if (abs(uArchetype - 1.0) < 0.4) {
+      float land = fbm(vec2(lon * 1.3 + uSeed * 7.0, lat * 2.4));
+      vec3 base = mix(uBase * 0.75, uSec * 1.12, smoothstep(0.48, 0.58, land));
+      float clouds = fbm(vec2(lon * 2.2 - uTime * 0.08 + uSeed * 11.0, lat * 4.6));
+      float polar = smoothstep(1.05, 1.45, abs(lat));
+      surfCol = mix(base, vec3(0.95, 0.96, 0.98), clamp(smoothstep(0.56, 0.78, clouds) * 0.72 + polar * 0.75, 0.0, 1.0));
+      diff = smoothstep(-0.08, 0.62, dot(n, normalize(uLightDir)));
+    } else if (abs(uArchetype - 4.0) < 0.4 || abs(uArchetype - 5.0) < 0.4 || abs(uArchetype - 6.0) < 0.4) {
+      float turb = fbm(vec2(lon * 1.8 + uSeed * 9.0, lat * 4.5));
+      float bands = sin(lat * 11.0 + turb * 3.8 + uSeed * 5.0) * 0.5 + 0.5;
+      surfCol = mix(uSec, uBase * 1.2, bands);
+      diff = smoothstep(-0.1, 0.62, dot(n, normalize(uLightDir)));
+    } else {
+      float n1 = fbm(vec2(lon * 1.5 + uSeed * 8.0, lat * 3.0));
+      surfCol = mix(uSec, uBase * 1.15, n1);
+      diff = smoothstep(-0.08, 0.58, dot(n, normalize(uLightDir)));
+    }
+
+    float fresnel = pow(1.0 - z, 3.6);
+    col = surfCol * (ambient + diff * 1.15) + uRim * fresnel * 0.36;
+    alpha = 1.0;
+  } else {
+    float dist = sqrt(r2);
+    float glowPow = abs(uArchetype - 0.0) < 0.4 ? 3.2 : 6.4;
+    float glowAmp = abs(uArchetype - 0.0) < 0.4 ? 0.45 : 0.16;
+    float halo = exp(-(dist - 1.0) * glowPow) * glowAmp;
+    col = max(col, uRim * halo);
+    alpha = max(alpha, halo);
+  }
+
+  float dim = uDimmed > 0.5 ? 0.2 : 1.0;
+  gl_FragColor = vec4(col * dim, alpha * dim);
+}
+`;
+
+function createGLRenderer(canvas) {
+  const gl = canvas.getContext('webgl', { alpha: true, antialias: true, premultipliedAlpha: true });
+  if (!gl) return null;
+  const compile = (type, src) => {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) { gl.deleteShader(sh); return null; }
+    return sh;
+  };
+  const vs = compile(gl.VERTEX_SHADER, VERT_SRC);
+  const fs = compile(gl.FRAGMENT_SHADER, FRAG_SRC);
+  if (!vs || !fs) return null;
+  const prog = gl.createProgram();
+  gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
+  const aPos = gl.getAttribLocation(prog, 'aPos');
+  const loc = {
+    uTime: gl.getUniformLocation(prog, 'uTime'),
+    uSeed: gl.getUniformLocation(prog, 'uSeed'),
+    uArchetype: gl.getUniformLocation(prog, 'uArchetype'),
+    uTilt: gl.getUniformLocation(prog, 'uTilt'),
+    uDimmed: gl.getUniformLocation(prog, 'uDimmed'),
+    uBase: gl.getUniformLocation(prog, 'uBase'),
+    uSec: gl.getUniformLocation(prog, 'uSec'),
+    uRim: gl.getUniformLocation(prog, 'uRim'),
+    uLightDir: gl.getUniformLocation(prog, 'uLightDir'),
+  };
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  return {
+    clear() { gl.viewport(0, 0, canvas.width, canvas.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); },
+    draw(x, y, radiusPx, planet, time, lightDir, dimmed) {
+      const box = Math.ceil(radiusPx * 5.2);
+      if (box < 4) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.6);
+      const sx = Math.round((x - box * 0.5) * dpr);
+      const sy = Math.round((canvas.height / dpr - (y + box * 0.5)) * dpr);
+      const sw = Math.round(box * dpr);
+      const sh = Math.round(box * dpr);
+      gl.viewport(sx, sy, sw, sh);
+      gl.useProgram(prog);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.enableVertexAttribArray(aPos);
+      gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+      const a = planet.archetype;
+      gl.uniform1f(loc.uTime, time + planet.spinSpeed * 10);
+      gl.uniform1f(loc.uSeed, (planet.seed % 1000) / 1000);
+      gl.uniform1f(loc.uArchetype, a.id);
+      gl.uniform1f(loc.uTilt, planet.tilt);
+      gl.uniform1f(loc.uDimmed, dimmed ? 1 : 0);
+      gl.uniform3f(loc.uBase, a.base[0], a.base[1], a.base[2]);
+      gl.uniform3f(loc.uSec, a.sec[0], a.sec[1], a.sec[2]);
+      gl.uniform3f(loc.uRim, a.rim[0], a.rim[1], a.rim[2]);
+      gl.uniform3f(loc.uLightDir, lightDir[0], lightDir[1], lightDir[2]);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+    },
+  };
+}
+
 const CSS = `
 .universe{position:relative;z-index:1;height:100svh;min-height:620px;overflow:hidden;background:#020409;color:#e8eef7;font-family:var(--sans,Arial,sans-serif)}
-.u-mount{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
-.u-mount:active{cursor:grabbing}
+.universe canvas.u-bg,.universe canvas.u-gl{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+.universe canvas.u-gl{z-index:1}.universe canvas:active{cursor:grabbing}
 .u-head{position:absolute;z-index:3;top:0;left:0;right:0;padding:24px clamp(20px,4vw,54px);display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;pointer-events:none}.u-head>*{pointer-events:auto}.u-kicker{font:10px monospace;letter-spacing:.2em;color:#8ba0b8}.u-title{font:400 clamp(26px,3vw,38px)/1.2 Georgia,serif;margin:8px 0 5px;color:#f2f5f9}.u-sub{font-size:12px;color:#8d9fb3;margin:0}
 .u-switch{display:inline-flex;border:1px solid #263547;background:#080e18d9;border-radius:999px;padding:3px}
 .u-switch button{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:#93a6bc;padding:7px 12px;border-radius:999px;font-size:12px;cursor:pointer}
@@ -266,72 +322,19 @@ const CSS = `
 .u-chip i{width:7px;height:7px;border-radius:50%}
 .u-count{position:absolute;z-index:3;left:clamp(20px,4vw,54px);bottom:24px;color:#73869c;font:11px monospace;letter-spacing:.1em}
 .u-zoom{position:absolute;z-index:3;right:24px;bottom:24px;display:flex;gap:6px;align-items:center}.u-zoom button{width:38px;height:38px;display:grid;place-items:center;background:#080e18d9;border:1px solid #263547;color:#e2e9f2;cursor:pointer}.u-zoom span{font:10px monospace;color:#8d9fb3;min-width:44px;text-align:center}
-.u-panel-wrap{position:absolute;z-index:6;inset:0;display:flex;background:#02040988;backdrop-filter:blur(6px)}.u-panel{width:min(430px,100%);height:100%;overflow:auto;padding:30px clamp(22px,4vw,42px);background:linear-gradient(155deg,#0d1522f7,#050911fa);border-right:1px solid #253447;box-shadow:20px 0 80px #000a}.u-panel-top{display:flex;justify-content:space-between;align-items:center;color:#879bb2;font:10px monospace;letter-spacing:.16em}.u-panel-top button{background:transparent;border:1px solid #253447;color:#e2e9f2;width:36px;height:36px;cursor:pointer}.u-planet-preview{height:205px;display:grid;place-items:center;margin:20px 0 14px;position:relative}.u-planet-preview:before{content:'';position:absolute;width:180px;height:180px;border-radius:50%;background:var(--mood-glow);filter:blur(34px)}.u-planet-preview div{position:relative;width:190px;height:190px}.u-mood{font:10px monospace;letter-spacing:.16em;color:var(--mood)}.u-panel h2{font:400 28px/1.35 Georgia,serif;color:#f2f5f9;margin:12px 0}.u-date{font:11px monospace;color:#73869c}.u-excerpt{font:16px/1.9 Georgia,serif;color:#bcc8d6;white-space:pre-wrap;margin:24px 0}.u-objects{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 24px}.u-object{padding:7px 10px;border:1px solid #253447;border-radius:20px;color:#c5d1df;font-size:12px}.u-read{display:inline-flex;gap:9px;align-items:center;background:#e4ebf3;color:#08101b;padding:12px 16px;text-decoration:none;font-size:13px}.u-empty{position:absolute;z-index:2;inset:0;display:grid;place-items:center;text-align:center;color:#95a8be;pointer-events:none}.u-empty strong{display:block;font:26px Georgia,serif;color:#e5ecf4;margin-bottom:10px}.u-empty p{font-size:12px;line-height:1.8;max-width:300px}
+.u-panel-wrap{position:absolute;z-index:6;inset:0;display:flex;background:#02040988;backdrop-filter:blur(6px)}.u-panel{width:min(430px,100%);height:100%;overflow:auto;padding:30px clamp(22px,4vw,42px);background:linear-gradient(155deg,#0d1522f7,#050911fa);border-right:1px solid #253447;box-shadow:20px 0 80px #000a}.u-panel-top{display:flex;justify-content:space-between;align-items:center;color:#879bb2;font:10px monospace;letter-spacing:.16em}.u-panel-top button{background:transparent;border:1px solid #253447;color:#e2e9f2;width:36px;height:36px;cursor:pointer}.u-planet-preview{height:205px;display:grid;place-items:center;margin:20px 0 14px;position:relative}.u-planet-preview:before{content:'';position:absolute;width:180px;height:180px;border-radius:50%;background:var(--mood-glow);filter:blur(34px)}.u-planet-preview canvas{position:relative;width:190px;height:190px}.u-mood{font:10px monospace;letter-spacing:.16em;color:var(--mood)}.u-panel h2{font:400 28px/1.35 Georgia,serif;color:#f2f5f9;margin:12px 0}.u-date{font:11px monospace;color:#73869c}.u-excerpt{font:16px/1.9 Georgia,serif;color:#bcc8d6;white-space:pre-wrap;margin:24px 0}.u-objects{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 24px}.u-object{padding:7px 10px;border:1px solid #253447;border-radius:20px;color:#c5d1df;font-size:12px}.u-read{display:inline-flex;gap:9px;align-items:center;background:#e4ebf3;color:#08101b;padding:12px 16px;text-decoration:none;font-size:13px}.u-empty{position:absolute;z-index:2;inset:0;display:grid;place-items:center;text-align:center;color:#95a8be;pointer-events:none}.u-empty strong{display:block;font:26px Georgia,serif;color:#e5ecf4;margin-bottom:10px}.u-empty p{font-size:12px;line-height:1.8;max-width:300px}
 .u-crash{min-height:100svh;background:#090d16;color:#f3d2d2;padding:32px;font-family:monospace;white-space:pre-wrap}
 @media(max-width:640px){.universe{min-height:560px}.u-head{padding:18px}.u-sub{max-width:220px;line-height:1.6}.u-filters{bottom:48px;left:18px}.u-count{left:18px;bottom:18px}.u-zoom{right:16px;bottom:16px}.u-panel{width:100%;border-right:0}.u-planet-preview{height:180px}}
 `;
 
-function PlanetPreview3D({ planet }) {
-  const mountRef = useRef(null);
-  useEffect(() => {
-    const el = mountRef.current;
-    if (!el || !planet) return undefined;
-    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(190, 190);
-    el.innerHTML = '';
-    el.appendChild(renderer.domElement);
-
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
-    camera.position.set(0, 0.4, 4.4);
-
-    scene.add(new THREE.AmbientLight(0x334466, 0.45));
-    const keyLight = new THREE.PointLight(0xfff1d6, 3.2, 50);
-    keyLight.position.set(4, 2.5, 4);
-    scene.add(keyLight);
-
-    const tex = makePlanetTexture(planet.archetype, planet.seed);
-    const geo = new THREE.SphereGeometry(1.15, 48, 36);
-    const mat = planet.archetype.id === 'sun'
-      ? new THREE.MeshBasicMaterial({ map: tex })
-      : new THREE.MeshStandardMaterial({ map: tex, roughness: 0.78, metalness: 0.06 });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.rotation.z = planet.tilt;
-    scene.add(mesh);
-
-    if (planet.archetype.ring) {
-      const rGeo = new THREE.RingGeometry(1.48, 2.18, 64);
-      const rMat = new THREE.MeshBasicMaterial({ map: makeRingTexture(), side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
-      const ring = new THREE.Mesh(rGeo, rMat);
-      ring.rotation.x = Math.PI / 2 - 0.25;
-      mesh.add(ring);
-    }
-
-    let raf = 0;
-    const animate = () => {
-      mesh.rotation.y += 0.008;
-      renderer.render(scene, camera);
-      raf = requestAnimationFrame(animate);
-    };
-    raf = requestAnimationFrame(animate);
-
-    return () => {
-      cancelAnimationFrame(raf);
-      geo.dispose();
-      mat.dispose();
-      tex.dispose();
-      renderer.dispose();
-    };
-  }, [planet]);
-
-  return <div ref={mountRef} />;
-}
-
 function MemoryGalaxyInner({ onExitToHome }) {
   const navigate = useNavigate();
-  const mountRef = useRef(null);
-  const viewRef = useRef({ theta: 0.65, phi: 0.92, radius: 52, targetRadius: 52 });
+  const bgRef = useRef(null);
+  const glRef = useRef(null);
+  const previewRef = useRef(null);
+  const viewRef = useRef({ theta: 0.6, phi: 0.96, radius: 56, targetRadius: 56 });
+  const dragRef = useRef(null);
+  const hitListRef = useRef([]);
 
   const [entries, setEntries] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -343,15 +346,9 @@ function MemoryGalaxyInner({ onExitToHome }) {
   useEffect(() => {
     let alive = true;
     fetchPublicEntries()
-      .then((data) => {
-        if (alive) setEntries(Array.isArray(data) ? data : []);
-      })
-      .catch((err) => {
-        if (alive) setError(err?.message || '读取公开文章失败');
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
+      .then((data) => { if (alive) setEntries(Array.isArray(data) ? data : []); })
+      .catch((err) => { if (alive) setError(err?.message || '读取公开文章失败'); })
+      .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, []);
 
@@ -359,254 +356,184 @@ function MemoryGalaxyInner({ onExitToHome }) {
   const selectedPlanet = selected ? planets.find((p) => p.key === selected) : null;
 
   useEffect(() => {
-    const el = mountRef.current;
-    if (!el) return undefined;
+    if (!selectedPlanet) return undefined;
+    const c = previewRef.current;
+    if (!c) return undefined;
+    if (!c._gl) c._gl = createGLRenderer(c);
+    let raf = 0;
+    const loop = (ts) => {
+      c._gl?.clear();
+      c._gl?.draw(95, 95, 42, selectedPlanet, ts * 0.0006, [-0.82, 0.54, 0.6], false);
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [selectedPlanet]);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(el.clientWidth || window.innerWidth, el.clientHeight || window.innerHeight);
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.1;
-    el.innerHTML = '';
-    el.appendChild(renderer.domElement);
+  useEffect(() => {
+    const bg = bgRef.current;
+    const glCanvas = glRef.current;
+    if (!bg || !glCanvas) return undefined;
+    const ctx = bg.getContext('2d');
+    const glRenderer = createGLRenderer(glCanvas);
 
-    const scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0x020409, 0.0042);
-
-    const camera = new THREE.PerspectiveCamera(48, (el.clientWidth || window.innerWidth) / (el.clientHeight || window.innerHeight), 0.1, 800);
-
-    // 中心引力恒星 + 点光源
-    const coreGeo = new THREE.SphereGeometry(2.8, 48, 36);
-    const coreMat = new THREE.MeshBasicMaterial({ color: 0xffe4ad });
-    const coreMesh = new THREE.Mesh(coreGeo, coreMat);
-    scene.add(coreMesh);
-
-    const coreGlow = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: makeGlowSpriteTexture('#ffca7a'),
-      blending: THREE.AdditiveBlending,
-      transparent: true,
-      depthWrite: false,
-    }));
-    coreGlow.scale.set(22, 22, 1);
-    scene.add(coreGlow);
-
-    const sunLight = new THREE.PointLight(0xfff0d1, 240, 260, 1.35);
-    scene.add(sunLight);
-    scene.add(new THREE.AmbientLight(0x283854, 0.65));
-
-    // 旋臂 3D 星云粒子（4500 颗带色温 + 差异公转）
-    const starCount = 4500;
-    const starPos = new Float32Array(starCount * 3);
-    const starCol = new Float32Array(starCount * 3);
-    const innerColor = new THREE.Color('#ffdca8');
-    const outerColor = new THREE.Color('#5a8ee6');
-    const nebulaPurple = new THREE.Color('#8a68c8');
-
-    for (let i = 0; i < starCount; i += 1) {
-      const i3 = i * 3;
+    const stars3D = Array.from({ length: 2600 }, (_, i) => {
       const frac = Math.pow(rand(i * 1.37), 0.72);
-      const r = 3.2 + frac * 72;
-      const arm = i % 3;
-      const branch = (arm * Math.PI * 2) / 3;
-      const spin = r * 0.115;
-      const spread = (1.2 + r * 0.085);
-      const rx = (rand(i * 2.13) - 0.5) * spread * 2.1;
-      const ry = (rand(i * 3.17) - 0.5) * (0.8 + (1 - frac) * 3.6);
-      const rz = (rand(i * 4.71) - 0.5) * spread * 2.1;
-
-      starPos[i3] = Math.cos(branch + spin) * r + rx;
-      starPos[i3 + 1] = ry;
-      starPos[i3 + 2] = Math.sin(branch + spin) * r + rz;
-
-      const mixCol = innerColor.clone().lerp(i % 5 === 0 ? nebulaPurple : outerColor, frac);
-      starCol[i3] = mixCol.r;
-      starCol[i3 + 1] = mixCol.g;
-      starCol[i3 + 2] = mixCol.b;
-    }
-
-    const starGeo = new THREE.BufferGeometry();
-    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
-    starGeo.setAttribute('color', new THREE.BufferAttribute(starCol, 3));
-    const starMat = new THREE.PointsMaterial({
-      size: 0.62,
-      sizeAttenuation: true,
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.85,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      map: makeGlowSpriteTexture('#ffffff'),
-    });
-    const galaxyParticles = new THREE.Points(starGeo, starMat);
-    scene.add(galaxyParticles);
-
-    // 创建每颗记忆星球 + 引力轨道线
-    const planetNodes = [];
-    const ringTex = makeRingTexture();
-
-    planets.forEach((p) => {
-      // 极细轨道线
-      const orbitCurve = new THREE.EllipseCurve(0, 0, p.orbitRadius, p.orbitRadius, 0, Math.PI * 2, false, 0);
-      const orbitPts = orbitCurve.getPoints(96).map((pt) => new THREE.Vector3(pt.x, 0, pt.y));
-      const orbitGeo = new THREE.BufferGeometry().setFromPoints(orbitPts);
-      const orbitMat = new THREE.LineBasicMaterial({ color: 0x3b4e6b, transparent: true, opacity: 0.16 });
-      const orbitLine = new THREE.Line(orbitGeo, orbitMat);
-      orbitLine.rotation.x = p.inclination;
-      scene.add(orbitLine);
-
-      const pivot = new THREE.Group();
-      pivot.rotation.x = p.inclination;
-      scene.add(pivot);
-
-      const tex = makePlanetTexture(p.archetype, p.seed);
-      const geo = new THREE.SphereGeometry(p.size, 36, 28);
-      const mat = p.archetype.id === 'sun'
-        ? new THREE.MeshBasicMaterial({ map: tex })
-        : new THREE.MeshStandardMaterial({ map: tex, roughness: 0.82, metalness: 0.05 });
-
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.rotation.z = p.tilt;
-      mesh.userData = { planetKey: p.key };
-      pivot.add(mesh);
-
-      // 微光晕 Sprite
-      const glow = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: makeGlowSpriteTexture(p.archetype.rim),
-        blending: THREE.AdditiveBlending,
-        transparent: true,
-        opacity: p.archetype.id === 'sun' ? 0.85 : 0.34,
-        depthWrite: false,
-      }));
-      glow.scale.set(p.size * 4.4, p.size * 4.4, 1);
-      mesh.add(glow);
-
-      if (p.archetype.ring) {
-        const rGeo = new THREE.RingGeometry(p.size * 1.38, p.size * 2.15, 64);
-        const rMat = new THREE.MeshBasicMaterial({ map: ringTex, side: THREE.DoubleSide, transparent: true, opacity: 0.82 });
-        const ring = new THREE.Mesh(rGeo, rMat);
-        ring.rotation.x = Math.PI / 2 - 0.25;
-        mesh.add(ring);
-      }
-
-      planetNodes.push({ data: p, mesh, mat, glow, orbitMat });
+      const r = 3.5 + frac * 68;
+      const branch = ((i % 3) * Math.PI * 2) / 3 + r * 0.12;
+      const spread = 1.2 + r * 0.09;
+      return {
+        r,
+        angle: branch + (rand(i * 2.13) - 0.5) * 0.65,
+        y: (rand(i * 3.17) - 0.5) * (0.9 + (1 - frac) * 3.4),
+        ox: (rand(i * 4.71) - 0.5) * spread,
+        oz: (rand(i * 5.91) - 0.5) * spread,
+        warm: frac < 0.35,
+        size: 0.7 + rand(i * 7.1) * 1.5,
+      };
     });
 
-    // 交互：拖拽旋转视角、滚轮缩放、点击 Raycaster 选中星球
-    const raycaster = new THREE.Raycaster();
-    const pointer = new THREE.Vector2();
-    let dragging = false;
-    let moved = false;
-    let lastX = 0;
-    let lastY = 0;
+    let w = 0;
+    let h = 0;
+    const resize = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.6);
+      w = bg.clientWidth || window.innerWidth;
+      h = bg.clientHeight || window.innerHeight;
+      bg.width = Math.round(w * dpr); bg.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      glCanvas.width = Math.round(w * dpr); glCanvas.height = Math.round(h * dpr);
+    };
+    resize();
+    window.addEventListener('resize', resize);
 
     const onDown = (e) => {
-      dragging = true;
-      moved = false;
-      lastX = e.clientX;
-      lastY = e.clientY;
+      dragRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+      try { glCanvas.setPointerCapture(e.pointerId); } catch {}
     };
     const onMove = (e) => {
-      if (!dragging) return;
-      const dx = e.clientX - lastX;
-      const dy = e.clientY - lastY;
-      if (Math.hypot(dx, dy) > 4) moved = true;
+      const d = dragRef.current;
+      if (!d || d.id !== e.pointerId) return;
+      const dx = e.clientX - d.x; const dy = e.clientY - d.y;
+      if (Math.hypot(dx, dy) > 5) d.moved = true;
       viewRef.current.theta -= dx * 0.0055;
-      viewRef.current.phi = clamp(viewRef.current.phi - dy * 0.0055, 0.22, Math.PI - 0.22);
-      lastX = e.clientX;
-      lastY = e.clientY;
+      viewRef.current.phi = clamp(viewRef.current.phi - dy * 0.0055, 0.24, Math.PI - 0.24);
+      d.x = e.clientX; d.y = e.clientY;
     };
     const onUp = (e) => {
-      if (!dragging) return;
-      dragging = false;
-      if (moved) return;
-      const rect = renderer.domElement.getBoundingClientRect();
-      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-      raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(planetNodes.map((n) => n.mesh), false);
-      if (hits.length > 0) {
-        const key = hits[0].object.userData?.planetKey;
-        if (key) setSelected(key);
-      }
+      const d = dragRef.current;
+      if (!d || d.id !== e.pointerId) return;
+      dragRef.current = null;
+      if (d.moved) return;
+      const rect = glCanvas.getBoundingClientRect();
+      const sx = e.clientX - rect.left; const sy = e.clientY - rect.top;
+      const hit = hitListRef.current.find((item) => Math.hypot(sx - item.x, sy - item.y) <= Math.max(item.r, 22));
+      if (hit) setSelected(hit.key);
     };
     const onWheel = (e) => {
       e.preventDefault();
-      viewRef.current.targetRadius = clamp(viewRef.current.targetRadius * (e.deltaY > 0 ? 1.1 : 0.9), 14, 125);
-      setZoomPct(Math.round((52 / viewRef.current.targetRadius) * 100));
-    };
-    const onResize = () => {
-      const nw = el.clientWidth || window.innerWidth;
-      const nh = el.clientHeight || window.innerHeight;
-      camera.aspect = nw / nh;
-      camera.updateProjectionMatrix();
-      renderer.setSize(nw, nh);
+      viewRef.current.targetRadius = clamp(viewRef.current.targetRadius * (e.deltaY > 0 ? 1.12 : 0.88), 16, 120);
+      setZoomPct(Math.round((56 / viewRef.current.targetRadius) * 100));
     };
 
-    const dom = renderer.domElement;
-    dom.addEventListener('pointerdown', onDown);
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    dom.addEventListener('wheel', onWheel, { passive: false });
-    window.addEventListener('resize', onResize);
+    glCanvas.addEventListener('pointerdown', onDown);
+    glCanvas.addEventListener('pointermove', onMove);
+    glCanvas.addEventListener('pointerup', onUp);
+    glCanvas.addEventListener('wheel', onWheel, { passive: false });
 
     let raf = 0;
-    let lastTs = performance.now();
+    let last = performance.now();
     let elapsed = 0;
 
-    const animate = (ts) => {
-      const dt = Math.min((ts - lastTs) / 1000, 0.05);
-      lastTs = ts;
+    const loop = (ts) => {
+      const dt = Math.min((ts - last) / 1000, 0.05);
+      last = ts;
       elapsed += dt;
 
       const v = viewRef.current;
       v.radius += (v.targetRadius - v.radius) * 0.08;
-      // 极缓慢的自动巡航感（拖拽时不抢控制权）
-      if (!dragging) v.theta += dt * 0.035;
+      if (!dragRef.current) v.theta += dt * 0.04;
 
-      camera.position.set(
+      const camPos = [
         v.radius * Math.sin(v.phi) * Math.sin(v.theta),
         v.radius * Math.cos(v.phi),
         v.radius * Math.sin(v.phi) * Math.cos(v.theta),
-      );
-      camera.lookAt(0, 0, 0);
+      ];
+      // 相机朝向原点基向量
+      const fx = -camPos[0], fy = -camPos[1], fz = -camPos[2];
+      const fl = Math.hypot(fx, fy, fz) || 1;
+      const forward = [fx / fl, fy / fl, fz / fl];
+      const rx = forward[2], ry = 0, rz = -forward[0];
+      const rl = Math.hypot(rx, ry, rz) || 1;
+      const right = [rx / rl, ry / rl, rz / rl];
+      const up = [
+        right[1] * forward[2] - right[2] * forward[1],
+        right[2] * forward[0] - right[0] * forward[2],
+        right[0] * forward[1] - right[1] * forward[0],
+      ];
 
-      // 旋臂粒子整体缓慢旋转
-      galaxyParticles.rotation.y += dt * 0.025;
-      coreMesh.rotation.y += dt * 0.12;
+      ctx.fillStyle = '#020409';
+      ctx.fillRect(0, 0, w, h);
 
-      // 每颗星球按各自轨道速度公转 + 自转
-      planetNodes.forEach(({ data, mesh, mat, glow, orbitMat }) => {
-        const ang = data.angle + elapsed * data.orbitSpeed;
-        mesh.position.set(Math.cos(ang) * data.orbitRadius, 0, Math.sin(ang) * data.orbitRadius);
-        mesh.rotation.y += dt * data.spinSpeed;
+      // 中心引力恒星光晕
+      const sunProj = project3D([0, 0, 0], camPos, forward, right, up, Math.PI / 4, w / Math.max(h, 1), w, h);
+      if (sunProj) {
+        const gr = clamp(sunProj.scale * 3.8, 12, 160);
+        const g = ctx.createRadialGradient(sunProj.x, sunProj.y, 1, sunProj.x, sunProj.y, gr);
+        g.addColorStop(0, 'rgba(255,232,184,0.95)');
+        g.addColorStop(0.25, 'rgba(240,185,105,0.35)');
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(sunProj.x, sunProj.y, gr, 0, Math.PI * 2); ctx.fill();
+      }
 
-        const dimmed = moodFilter !== 'all' && data.mood.key !== moodFilter;
-        mat.transparent = dimmed;
-        mat.opacity = dimmed ? 0.22 : 1;
-        glow.material.opacity = dimmed ? 0.06 : (data.archetype.id === 'sun' ? 0.85 : 0.34);
-        orbitMat.opacity = dimmed ? 0.04 : 0.16;
+      // 3D 旋臂星云粒子（差异公转）
+      for (let i = 0; i < stars3D.length; i += 1) {
+        const s = stars3D[i];
+        const ang = s.angle + elapsed * (1.8 / Math.pow(s.r, 1.05));
+        const p = project3D([Math.cos(ang) * s.r + s.ox, s.y, Math.sin(ang) * s.r + s.oz], camPos, forward, right, up, Math.PI / 4, w / Math.max(h, 1), w, h);
+        if (!p) continue;
+        const rDot = clamp(s.size * p.scale * 0.16, 0.5, 2.8);
+        ctx.fillStyle = s.warm ? 'rgba(255,224,178,0.68)' : 'rgba(130,174,238,0.56)';
+        ctx.beginPath(); ctx.arc(p.x, p.y, rDot, 0, Math.PI * 2); ctx.fill();
+      }
+
+      // 3D 星球排序与 WebGL 渲染
+      const projected = planets.map((planet) => {
+        const ang = planet.angle + elapsed * planet.orbitSpeed;
+        const worldPos = [Math.cos(ang) * planet.orbitRadius, Math.sin(ang) * planet.orbitRadius * Math.sin(planet.inclination), Math.sin(ang) * planet.orbitRadius];
+        const proj = project3D(worldPos, camPos, forward, right, up, Math.PI / 4, w / Math.max(h, 1), w, h);
+        return proj ? { planet, worldPos, proj } : null;
+      }).filter(Boolean).sort((a, b) => b.proj.z - a.proj.z);
+
+      glRenderer?.clear();
+      const hits = [];
+      projected.forEach(({ planet, worldPos, proj }) => {
+        const radiusPx = clamp(planet.size * proj.scale * 0.82, 5, 88);
+        const dim = moodFilter !== 'all' && planet.mood.key !== moodFilter;
+        const lightDir = [-worldPos[0], -worldPos[1] + 2.5, -worldPos[2]];
+        glRenderer?.draw(proj.x, proj.y, radiusPx, planet, elapsed * planet.spinSpeed, lightDir, dim);
+        if (!dim) hits.push({ key: planet.key, x: proj.x, y: proj.y, r: radiusPx });
       });
+      hitListRef.current = hits;
 
-      renderer.render(scene, camera);
-      raf = requestAnimationFrame(animate);
+      raf = requestAnimationFrame(loop);
     };
-    raf = requestAnimationFrame(animate);
+    raf = requestAnimationFrame(loop);
 
     return () => {
       cancelAnimationFrame(raf);
-      dom.removeEventListener('pointerdown', onDown);
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      dom.removeEventListener('wheel', onWheel);
-      window.removeEventListener('resize', onResize);
-      renderer.dispose();
+      window.removeEventListener('resize', resize);
+      glCanvas.removeEventListener('pointerdown', onDown);
+      glCanvas.removeEventListener('pointermove', onMove);
+      glCanvas.removeEventListener('pointerup', onUp);
+      glCanvas.removeEventListener('wheel', onWheel);
     };
   }, [planets, moodFilter]);
 
   useEffect(() => {
-    const key = (e) => { if (e.key === 'Escape') setSelected(null); };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
+    const onKey = (e) => { if (e.key === 'Escape') setSelected(null); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   }, []);
 
   const goList = () => {
@@ -619,11 +546,12 @@ function MemoryGalaxyInner({ onExitToHome }) {
     <>
       <style>{CSS}</style>
       <main className="universe">
-        <div ref={mountRef} className="u-mount" aria-label="可拖拽旋转的 3D 记忆星系" />
+        <canvas ref={bgRef} className="u-bg" aria-hidden="true" />
+        <canvas ref={glRef} className="u-gl" aria-label="可拖拽旋转的 3D 记忆星系" />
 
         <header className="u-head">
           <div>
-            <div className="u-kicker">THE UNIVERSE WITHIN · 3D</div>
+            <div className="u-kicker">THE UNIVERSE WITHIN · WEBGL 3D</div>
             <h1 className="u-title">内心宇宙</h1>
             <p className="u-sub">拖拽旋转视角，滚轮缩放，点击星球阅读记忆。</p>
           </div>
@@ -648,14 +576,14 @@ function MemoryGalaxyInner({ onExitToHome }) {
           ))}
         </div>
 
-        <div className="u-count">{planets.length} ORBITING PLANETS · KEPLER 3D</div>
+        <div className="u-count">{planets.length} ORBITING PLANETS · ZERO-DEP 3D</div>
 
         <div className="u-zoom">
           <button
             aria-label="缩小"
             onClick={() => {
-              viewRef.current.targetRadius = clamp(viewRef.current.targetRadius * 1.2, 14, 125);
-              setZoomPct(Math.round((52 / viewRef.current.targetRadius) * 100));
+              viewRef.current.targetRadius = clamp(viewRef.current.targetRadius * 1.18, 16, 120);
+              setZoomPct(Math.round((56 / viewRef.current.targetRadius) * 100));
             }}
           >
             <ZoomOut size={16} />
@@ -664,8 +592,8 @@ function MemoryGalaxyInner({ onExitToHome }) {
           <button
             aria-label="放大"
             onClick={() => {
-              viewRef.current.targetRadius = clamp(viewRef.current.targetRadius * 0.82, 14, 125);
-              setZoomPct(Math.round((52 / viewRef.current.targetRadius) * 100));
+              viewRef.current.targetRadius = clamp(viewRef.current.targetRadius * 0.84, 16, 120);
+              setZoomPct(Math.round((56 / viewRef.current.targetRadius) * 100));
             }}
           >
             <ZoomIn size={16} />
@@ -673,14 +601,9 @@ function MemoryGalaxyInner({ onExitToHome }) {
         </div>
 
         {planets.length === 0 && !loading && !error && (
-          <div className="u-empty">
-            <div>
-              <strong>你的第一颗记忆星球，正在等待诞生。</strong>
-              <p>当你发布公开文章，它就会来到这里。</p>
-            </div>
-          </div>
+          <div className="u-empty"><div><strong>你的第一颗记忆星球，正在等待诞生。</strong><p>当你发布公开文章，它就会来到这里。</p></div></div>
         )}
-        {loading && <div className="u-empty"><div><strong>正在初始化 3D 星系……</strong></div></div>}
+        {loading && <div className="u-empty"><div><strong>正在整理记忆……</strong></div></div>}
         {error && <div className="u-empty"><div><strong>暂时无法读取记忆</strong><p>{error}</p></div></div>}
 
         {selectedPlanet && (
@@ -691,7 +614,7 @@ function MemoryGalaxyInner({ onExitToHome }) {
                 <button onClick={() => setSelected(null)} aria-label="关闭"><X size={17} /></button>
               </div>
               <div className="u-planet-preview" style={{ '--mood-glow': selectedPlanet.mood.tint }}>
-                <PlanetPreview3D planet={selectedPlanet} />
+                <canvas ref={previewRef} width="190" height="190" />
               </div>
               <div className="u-mood" style={{ '--mood': selectedPlanet.mood.color, color: selectedPlanet.mood.color }}>
                 ● {selectedPlanet.archetype.name} · {selectedPlanet.mood.label}情绪
@@ -703,17 +626,12 @@ function MemoryGalaxyInner({ onExitToHome }) {
               </div>
               <div className="u-date">这颗星球上的元素</div>
               <div className="u-objects">
-                {selectedPlanet.objects.map((o) => (
-                  <span className="u-object" key={o.name}>{o.icon} {o.name}</span>
-                ))}
+                {selectedPlanet.objects.map((o) => <span className="u-object" key={o.name}>{o.icon} {o.name}</span>)}
               </div>
               <a
                 className="u-read"
                 href={`/post/${entryKey(selectedPlanet)}`}
-                onClick={(e) => {
-                  e.preventDefault();
-                  navigate(`/post/${entryKey(selectedPlanet)}`);
-                }}
+                onClick={(e) => { e.preventDefault(); navigate(`/post/${entryKey(selectedPlanet)}`); }}
               >
                 <BookOpen size={15} /> 阅读这段记忆 <ArrowUpRight size={14} />
               </a>
@@ -726,16 +644,11 @@ function MemoryGalaxyInner({ onExitToHome }) {
 }
 
 class GalaxyErrorBoundary extends React.Component {
-  constructor(props) {
-    super(props);
-    this.state = { error: null };
-  }
-  static getDerivedStateFromError(error) {
-    return { error };
-  }
+  constructor(props) { super(props); this.state = { error: null }; }
+  static getDerivedStateFromError(error) { return { error }; }
   render() {
     if (this.state.error) {
-      return <div className="u-crash">MemoryGalaxyPage 3D 渲染报错：\n{String(this.state.error?.stack || this.state.error?.message || this.state.error)}</div>;
+      return <div className="u-crash">MemoryGalaxyPage 渲染报错：\n{String(this.state.error?.stack || this.state.error?.message || this.state.error)}</div>;
     }
     return this.props.children;
   }

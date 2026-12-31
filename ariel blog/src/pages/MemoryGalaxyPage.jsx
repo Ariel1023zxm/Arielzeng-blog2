@@ -485,29 +485,106 @@ function createSelfStar(segments = 56) {
 }
 
 function createNebulaTexture(colorHex, variant = 0) {
+  // High-resolution, seamless-looking diffuse gas texture. The cloud fades
+  // irregularly at its edges instead of exposing a rectangular sprite boundary.
+  const width = 1024;
+  const height = 768;
   const canvas = document.createElement('canvas');
-  canvas.width = 384; canvas.height = 256;
+  canvas.width = width;
+  canvas.height = height;
   const ctx = canvas.getContext('2d');
   const color = new THREE.Color(colorHex).convertLinearToSRGB();
-  const r = Math.round(color.r * 255), g = Math.round(color.g * 255), b = Math.round(color.b * 255);
-  const gradient = ctx.createRadialGradient(192, 128, 12, 192, 128, 184);
-  gradient.addColorStop(0, `rgba(${r},${g},${b},0.30)`);
-  gradient.addColorStop(0.34, `rgba(${r},${g},${b},0.22)`);
-  gradient.addColorStop(0.7, `rgba(${r},${g},${b},0.085)`);
-  gradient.addColorStop(1, `rgba(${r},${g},${b},0)`);
-  ctx.fillStyle = gradient; ctx.fillRect(0, 0, 384, 256);
-  for (let i = 0; i < 13; i += 1) {
-    const x = 78 + rand(i * 13.7 + r + variant * 19) * 228;
-    const y = 42 + rand(i * 17.1 + g + variant * 23) * 172;
-    const radius = 28 + rand(i * 23.3 + b + variant * 29) * 55;
-    const lobe = ctx.createRadialGradient(x, y, 2, x, y, radius);
-    lobe.addColorStop(0, `rgba(${r},${g},${b},0.16)`);
-    lobe.addColorStop(0.55, `rgba(${r},${g},${b},0.07)`);
-    lobe.addColorStop(1, `rgba(${r},${g},${b},0)`);
-    ctx.fillStyle = lobe; ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+  const baseR = Math.round(color.r * 255);
+  const baseG = Math.round(color.g * 255);
+  const baseB = Math.round(color.b * 255);
+
+  const makeGrid = (columns, rows, seed) => {
+    const values = new Float32Array(columns * rows);
+    for (let i = 0; i < values.length; i += 1) {
+      values[i] = rand(seed + i * 17.731);
+    }
+    return { columns, rows, values };
+  };
+  const grids = [
+    makeGrid(5, 4, variant * 91 + baseR * 0.7 + 11),
+    makeGrid(10, 7, variant * 137 + baseG * 0.9 + 23),
+    makeGrid(21, 15, variant * 173 + baseB * 1.1 + 37),
+    makeGrid(43, 31, variant * 211 + baseR + baseG + 53),
+  ];
+  const smooth = (t) => t * t * (3 - 2 * t);
+  const sampleNoise = (grid, u, v) => {
+    const gx = u * (grid.columns - 1);
+    const gy = v * (grid.rows - 1);
+    const x0 = Math.floor(gx), y0 = Math.floor(gy);
+    const x1 = Math.min(grid.columns - 1, x0 + 1);
+    const y1 = Math.min(grid.rows - 1, y0 + 1);
+    const tx = smooth(gx - x0), ty = smooth(gy - y0);
+    const at = (x, y) => grid.values[y * grid.columns + x];
+    const a = at(x0, y0) * (1 - tx) + at(x1, y0) * tx;
+    const b = at(x0, y1) * (1 - tx) + at(x1, y1) * tx;
+    return a * (1 - ty) + b * ty;
+  };
+
+  const image = ctx.createImageData(width, height);
+  const data = image.data;
+  for (let y = 0; y < height; y += 1) {
+    const v = y / (height - 1);
+    for (let x = 0; x < width; x += 1) {
+      const u = x / (width - 1);
+      const n0 = sampleNoise(grids[0], u, v);
+      const n1 = sampleNoise(grids[1], u, v);
+      const n2 = sampleNoise(grids[2], u, v);
+      const n3 = sampleNoise(grids[3], u, v);
+      const noise = n0 * 0.38 + n1 * 0.29 + n2 * 0.21 + n3 * 0.12;
+
+      // An offset, uneven elliptical envelope keeps the cloud broad but soft.
+      const dx = (u - 0.49) / 0.56;
+      const dy = (v - 0.51) / 0.62;
+      const radius = Math.sqrt(dx * dx + dy * dy);
+      const edgeNoise = (n1 - 0.5) * 0.20 + (n2 - 0.5) * 0.10;
+      const envelope = 1 - smooth(Math.max(0, Math.min(1, (radius - 0.30 - edgeNoise) / 0.70)));
+      const wispyDensity = Math.max(0, (noise - 0.30) / 0.70);
+      const density = Math.pow(wispyDensity, 1.35) * envelope;
+      const alpha = Math.min(0.23, density * 0.23);
+      const colorShift = (n2 - 0.5) * 18 + (n3 - 0.5) * 10;
+      const index = (y * width + x) * 4;
+      data[index] = Math.max(0, Math.min(255, baseR + colorShift * 0.55));
+      data[index + 1] = Math.max(0, Math.min(255, baseG + colorShift * 0.7));
+      data[index + 2] = Math.max(0, Math.min(255, baseB + colorShift));
+      data[index + 3] = Math.round(alpha * 255);
+    }
   }
+  ctx.putImageData(image, 0, 0);
+
+  // Fine, low-contrast filaments add structure without turning into noisy specks.
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-over';
+  for (let i = 0; i < 9; i += 1) {
+    const x = width * (0.16 + rand(variant * 31 + i * 7.3) * 0.68);
+    const y = height * (0.18 + rand(variant * 47 + i * 9.1) * 0.64);
+    const rx = 65 + rand(variant * 59 + i * 13.7) * 155;
+    const ry = 18 + rand(variant * 71 + i * 15.9) * 52;
+    const filament = ctx.createRadialGradient(x, y, 2, x, y, rx);
+    filament.addColorStop(0, `rgba(${baseR},${baseG},${baseB},0.045)`);
+    filament.addColorStop(0.55, `rgba(${baseR},${baseG},${baseB},0.018)`);
+    filament.addColorStop(1, `rgba(${baseR},${baseG},${baseB},0)`);
+    ctx.fillStyle = filament;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate((rand(variant * 83 + i * 19.1) - 0.5) * 0.8);
+    ctx.scale(1, ry / rx);
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
+
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = true;
   return texture;
 }
 
@@ -533,7 +610,7 @@ function createMemoryNebulae(planets) {
       const texture = createNebulaTexture(`#${color.getHexString()}`, index + layer);
       const material = new THREE.SpriteMaterial({
         map: texture, color: 0xffffff, transparent: true,
-        opacity: layer === 0 ? 0.76 : 0.46,
+        opacity: layer === 0 ? 0.62 : 0.38,
         blending: THREE.NormalBlending, depthWrite: false, depthTest: false,
       });
       const sprite = new THREE.Sprite(material);
@@ -543,7 +620,7 @@ function createMemoryNebulae(planets) {
       const stretch = layer ? 1.55 : 1.9;
       sprite.scale.set(baseScale * stretch, baseScale * (layer ? 0.72 : 0.88), 1);
       sprite.renderOrder = -2;
-      result.push({ sprite, texture, material, phase: rand(index + layer * 11 + 17) * Math.PI * 2, baseOpacity: layer === 0 ? 0.76 : 0.46 });
+      result.push({ sprite, texture, material, phase: rand(index + layer * 11 + 17) * Math.PI * 2, baseOpacity: layer === 0 ? 0.62 : 0.38 });
     }
     index += 1;
   });

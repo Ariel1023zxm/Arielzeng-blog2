@@ -57,3 +57,13 @@ content.
 | `public/assets/images/placeholder.svg` | 基础模板自带占位 | 未被任何页面引用（未使用的占位资源；不为了用它而新增内容） |
 
 后续如果要加真人照或作品图，统一放在 `public/assets/images/`，代码里用 `/assets/images/...` 引用；不要引用 `cdn-assets/` 归档路径。
+
+
+## Memory Galaxy textures
+
+`public/textures/` is a dedicated runtime asset folder for the 3D Memory Galaxy.
+The 2K planetary maps are fetched by `scripts/download-galaxy-textures.mjs`.
+The download is attempted automatically before `npm run dev` and `npm run build`;
+it can also be triggered manually with `npm run textures:download`.
+
+Texture credits and license details are recorded in `public/textures/ATTRIBUTION.md`.

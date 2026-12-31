@@ -21,11 +21,11 @@ const rand = (n) => {
 
 const ARCHETYPES = [
   { id: 'sun', name: '恒星', color: '#f6be62', rim: '#ffad42', ring: false, emissive: true, mapUrl: '/textures/sun.jpg' },
-  { id: 'earth', name: '类地星', color: '#4c94d6', rim: '#78c8ff', ring: false, clouds: true, mapUrl: '/textures/earth.jpg', bumpUrl: '/textures/earth_bump.jpg', cloudUrl: '/textures/earth_clouds.png' },
-  { id: 'moon', name: '岩质月', color: '#b4bcc6', rim: '#dce4ee', ring: false, mapUrl: '/textures/moon.jpg', bumpUrl: '/textures/moon_bump.jpg' },
-  { id: 'mars', name: '赤铁星', color: '#cf714e', rim: '#f2936d', ring: false, mapUrl: '/textures/mars.jpg', bumpUrl: '/textures/mars_bump.jpg' },
+  { id: 'earth', name: '类地星', color: '#4c94d6', rim: '#78c8ff', ring: false, clouds: true, mapUrl: '/textures/earth.jpg', cloudUrl: '/textures/earth_clouds.jpg' },
+  { id: 'moon', name: '岩质月', color: '#b4bcc6', rim: '#dce4ee', ring: false, mapUrl: '/textures/moon.jpg' },
+  { id: 'mars', name: '赤铁星', color: '#cf714e', rim: '#f2936d', ring: false, mapUrl: '/textures/mars.jpg' },
   { id: 'jupiter', name: '气态巨星', color: '#d4a678', rim: '#f0d6b4', ring: false, mapUrl: '/textures/jupiter.jpg' },
-  { id: 'saturn', name: '环系星', color: '#dcc394', rim: '#f7e8c8', ring: true, mapUrl: '/textures/saturn.jpg', ringUrl: '/textures/saturn_ring.png' },
+  { id: 'saturn', name: '环系星', color: '#dcc394', rim: '#f7e8c8', ring: true, mapUrl: '/textures/saturn.jpg', ringUrl: '/textures/saturn_ring_alpha.png' },
   { id: 'neptune', name: '冰巨星', color: '#4f89dc', rim: '#84c9ff', ring: false, mapUrl: '/textures/neptune.jpg' },
 ];
 
@@ -136,52 +136,63 @@ function makeStarSpriteTexture() {
   return tex;
 }
 
-// 连续噪点回退贴图（无椭圆印章感）
+// 高分辨率程序化回退贴图：只在本地高清资源尚未下载/加载失败时使用
 function fallbackTexture(arch, seed) {
   const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 256;
+  c.width = 1024;
+  c.height = 512;
   const ctx = c.getContext('2d');
   const img = ctx.createImageData(c.width, c.height);
   const base = new THREE.Color(arch.color);
   const rim = new THREE.Color(arch.rim);
+  const seedA = seed * 0.00017;
   for (let y = 0; y < c.height; y += 1) {
     const v = y / c.height;
-    const band = Math.sin(v * Math.PI * 10 + (seed % 7)) * 0.5 + 0.5;
     for (let x = 0; x < c.width; x += 1) {
       const u = x / c.width;
-      const n =
-        Math.sin(u * Math.PI * 6 + v * Math.PI * 4 + seed) * 0.25 +
-        Math.cos(u * Math.PI * 14 - v * Math.PI * 8 + seed * 0.3) * 0.15 +
-        rand(x * 13 + y * 97 + seed) * 0.08;
-      const mixT = clamp(band * 0.65 + n, 0, 1);
-      const r = THREE.MathUtils.lerp(base.r * 0.55, rim.r, mixT);
-      const g = THREE.MathUtils.lerp(base.g * 0.55, rim.g, mixT);
-      const b = THREE.MathUtils.lerp(base.b * 0.55, rim.b, mixT);
+      const wave1 = Math.sin(u * 18.0 + Math.sin(v * 11.0 + seedA) * 2.2);
+      const wave2 = Math.cos(v * 25.0 + Math.sin(u * 13.0 + seedA) * 1.7);
+      const wave3 = Math.sin((u + v) * 58.0 + Math.cos(u * 31.0 - v * 19.0));
+      const fine = Math.sin(u * 173.0 + Math.cos(v * 131.0 + seedA)) *
+        Math.cos(v * 157.0 - Math.sin(u * 97.0));
+      const broad = wave1 * 0.28 + wave2 * 0.22 + wave3 * 0.11 + fine * 0.055;
+      const cloud = Math.pow(clamp((broad + 0.7) / 1.4, 0, 1), 1.25);
+      const grain = (rand(x * 13 + y * 97 + seed) - 0.5) * 0.025;
+      const t = clamp(0.18 + cloud * 0.78 + grain, 0, 1);
       const idx = (y * c.width + x) * 4;
-      img.data[idx] = Math.round(r * 255);
-      img.data[idx + 1] = Math.round(g * 255);
-      img.data[idx + 2] = Math.round(b * 255);
+      img.data[idx] = Math.round(THREE.MathUtils.lerp(base.r * 255, rim.r * 255, t));
+      img.data[idx + 1] = Math.round(THREE.MathUtils.lerp(base.g * 255, rim.g * 255, t));
+      img.data[idx + 2] = Math.round(THREE.MathUtils.lerp(base.b * 255, rim.b * 255, t));
       img.data[idx + 3] = 255;
     }
   }
   ctx.putImageData(img, 0, 0);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   return tex;
 }
 
-function loadTextureSafe(loader, url, fallback) {
+function loadTextureSafe(loader, url, fallback, isColor = true, maxAnisotropy = 4) {
   if (!url || typeof window === 'undefined') return Promise.resolve(fallback);
   return new Promise((resolve) => {
     loader.load(
       url,
       (tex) => {
-        tex.colorSpace = THREE.SRGBColorSpace;
+        if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
+        tex.generateMipmaps = true;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.anisotropy = Math.min(8, maxAnisotropy);
         resolve(tex);
       },
       undefined,
-      () => resolve(fallback),
+      (error) => {
+        console.warn(`[MemoryGalaxy] 贴图加载失败：${url}`, error);
+        resolve(fallback);
+      },
     );
   });
 }
@@ -217,6 +228,102 @@ function createRimGlowMaterial(hexColor) {
       }
     `,
   });
+}
+
+
+// 真正参与 3D 场景深度的程序化体积星云：多尺度噪声 + 沿视线积分
+function createVolumetricNebula() {
+  const material = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    side: THREE.BackSide,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uTime: { value: 0 },
+      uTintA: { value: new THREE.Color('#334fbd') },
+      uTintB: { value: new THREE.Color('#9a65c8') },
+      uTintC: { value: new THREE.Color('#55a9c9') },
+    },
+    vertexShader: `
+      varying vec3 vWorldPosition;
+      void main() {
+        vec4 world = modelMatrix * vec4(position, 1.0);
+        vWorldPosition = world.xyz;
+        gl_Position = projectionMatrix * viewMatrix * world;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform vec3 uTintA;
+      uniform vec3 uTintB;
+      uniform vec3 uTintC;
+      varying vec3 vWorldPosition;
+
+      float hash31(vec3 p) {
+        p = fract(p * 0.1031);
+        p += dot(p, p.yzx + 33.33);
+        return fract((p.x + p.y) * p.z);
+      }
+      float noise3(vec3 x) {
+        vec3 i = floor(x);
+        vec3 f = fract(x);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(mix(hash31(i), hash31(i + vec3(1,0,0)), f.x),
+              mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x), f.y),
+          mix(mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), f.x),
+              mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x), f.y),
+          f.z
+        );
+      }
+      float fbm(vec3 p) {
+        float v = 0.0;
+        float a = 0.5;
+        for (int i = 0; i < 4; i++) {
+          v += noise3(p) * a;
+          p *= 2.03;
+          a *= 0.5;
+        }
+        return v;
+      }
+      void main() {
+        vec3 rayOrigin = cameraPosition;
+        vec3 rayDir = normalize(vWorldPosition - cameraPosition);
+        float rayLength = length(vWorldPosition - cameraPosition);
+        vec3 sum = vec3(0.0);
+        float opacity = 0.0;
+        const int STEPS = 38;
+        float stepLength = rayLength / float(STEPS);
+        for (int i = 0; i < STEPS; i++) {
+          float t = (float(i) + 0.5) * stepLength;
+          vec3 p = (rayOrigin + rayDir * t) * 0.024;
+          vec3 warp = vec3(
+            fbm(p + vec3(2.1, 0.0, uTime * 0.012)),
+            fbm(p + vec3(0.0, 4.7, uTime * 0.009)),
+            fbm(p + vec3(7.3, 1.4, 0.0))
+          );
+          float n = fbm(p * 1.18 + (warp - 0.5) * 1.35);
+          float filament = smoothstep(0.48, 0.78, n);
+          float broad = smoothstep(0.18, 0.68, fbm(p * 0.42 + warp));
+          float verticalFade = exp(-abs((rayOrigin + rayDir * t).y) * 0.009);
+          float density = filament * broad * verticalFade * 0.095;
+          vec3 tint = mix(uTintA, uTintB, smoothstep(0.34, 0.72, n));
+          tint = mix(tint, uTintC, smoothstep(0.68, 0.9, warp.z) * 0.45);
+          sum += tint * density * (1.0 - opacity);
+          opacity += density * (1.0 - opacity);
+          if (opacity > 0.78) break;
+        }
+        float alpha = clamp(opacity * 1.35, 0.0, 0.34);
+        if (alpha < 0.006) discard;
+        gl_FragColor = vec4(sum * 1.7, alpha);
+      }
+    `,
+  });
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(180, 48, 32), material);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 1;
+  return mesh;
 }
 
 const CSS = `
@@ -307,18 +414,22 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.setClearColor(0x02040a, 1);
     renderer.setSize(el.clientWidth || window.innerWidth, el.clientHeight || window.innerHeight);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
+    renderer.toneMappingExposure = 1.04;
     el.innerHTML = '';
     el.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(45, (el.clientWidth || window.innerWidth) / Math.max(el.clientHeight || window.innerHeight, 1), 0.1, 900);
 
-    const sunLight = new THREE.PointLight(0xfff1d4, 420, 340, 1.2);
+    const sunLight = new THREE.PointLight(0xc9dcff, 300, 340, 1.35);
     scene.add(sunLight);
-    scene.add(new THREE.AmbientLight(0x364a6c, 0.85));
+    scene.add(new THREE.AmbientLight(0x263b60, 0.62));
+    const nebula = createVolumetricNebula();
+    scene.add(nebula);
 
     const starSprite = makeStarSpriteTexture();
     const starCount = 6000;
@@ -358,6 +469,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
     scene.add(coreMesh);
 
     const loader = new THREE.TextureLoader();
+    const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
     const nodes = [];
 
     planets.forEach((p) => {
@@ -370,7 +482,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
         ? new THREE.MeshBasicMaterial({ map: fallback })
         : new THREE.MeshStandardMaterial({ map: fallback, roughness: 0.78, metalness: 0.05 });
 
-      const mesh = new THREE.Mesh(new THREE.SphereGeometry(p.size, 64, 48), mat);
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(p.size, 96, 64), mat);
       mesh.rotation.z = p.tilt;
       mesh.userData = { key: p.key, title: p.title || '未命名的记忆', archetype: p.archetype.name };
       group.add(mesh);
@@ -378,8 +490,8 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
       let cloudMesh = null;
       if (p.archetype.clouds) {
         cloudMesh = new THREE.Mesh(
-          new THREE.SphereGeometry(p.size * 1.02, 48, 36),
-          new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.52, depthWrite: false }),
+          new THREE.SphereGeometry(p.size * 1.018, 72, 48),
+          new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.34, depthWrite: false, roughness: 1, blending: THREE.NormalBlending }),
         );
         mesh.add(cloudMesh);
       }
@@ -391,23 +503,32 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
 
       if (p.archetype.ring) {
         const ringGeo = new THREE.RingGeometry(p.size * 1.38, p.size * 2.25, 96);
-        const ringMat = new THREE.MeshBasicMaterial({ color: p.archetype.rim, side: THREE.DoubleSide, transparent: true, opacity: 0.52 });
+        const ringMat = new THREE.MeshBasicMaterial({ color: 0xd8c7a6, side: THREE.DoubleSide, transparent: true, opacity: 0.68, depthWrite: false });
         const ring = new THREE.Mesh(ringGeo, ringMat);
         ring.rotation.x = Math.PI / 2 - 0.25;
         mesh.add(ring);
+        if (p.archetype.ringUrl) {
+          loadTextureSafe(loader, p.archetype.ringUrl, null, false, maxAnisotropy).then((ringTex) => {
+            if (ringTex) {
+              ringMat.map = ringTex;
+              ringMat.alphaMap = ringTex;
+              ringMat.needsUpdate = true;
+            }
+          });
+        }
       }
 
-      loadTextureSafe(loader, p.archetype.mapUrl, fallback).then((tex) => {
+      loadTextureSafe(loader, p.archetype.mapUrl, fallback, true, maxAnisotropy).then((tex) => {
         if (tex !== fallback) { mat.map = tex; mat.needsUpdate = true; }
       });
       if (p.archetype.bumpUrl && !p.archetype.emissive) {
-        loadTextureSafe(loader, p.archetype.bumpUrl, null).then((bump) => {
+        loadTextureSafe(loader, p.archetype.bumpUrl, null, false, maxAnisotropy).then((bump) => {
           if (bump) { mat.bumpMap = bump; mat.bumpScale = 0.08; mat.needsUpdate = true; }
         });
       }
       if (cloudMesh && p.archetype.cloudUrl) {
-        loadTextureSafe(loader, p.archetype.cloudUrl, null).then((cTex) => {
-          if (cTex) { cloudMesh.material.map = cTex; cloudMesh.material.needsUpdate = true; }
+        loadTextureSafe(loader, p.archetype.cloudUrl, null, false, maxAnisotropy).then((cTex) => {
+          if (cTex) { cloudMesh.material.alphaMap = cTex; cloudMesh.material.needsUpdate = true; }
         });
       }
 
@@ -517,6 +638,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
       elapsed += dt;
 
       stars.rotation.y += dt * 0.018;
+      nebula.material.uniforms.uTime.value = elapsed;
       coreMesh.rotation.y += dt * 0.1;
 
       const st = cameraStateRef.current;
@@ -566,6 +688,19 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
       dom.removeEventListener('wheel', onWheel);
       window.removeEventListener('resize', onResize);
       starSprite.dispose();
+      scene.traverse((object) => {
+        if (object.geometry) object.geometry.dispose();
+        if (object.material) {
+          const materials = Array.isArray(object.material) ? object.material : [object.material];
+          materials.forEach((material) => {
+            Object.keys(material).forEach((key) => {
+              const value = material[key];
+              if (value && value.isTexture) value.dispose();
+            });
+            material.dispose();
+          });
+        }
+      });
       renderer.dispose();
     };
   }, [planets]);

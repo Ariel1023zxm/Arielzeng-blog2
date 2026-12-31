@@ -1,0 +1,7 @@
+Memory Galaxy texture assets
+Run npm run textures:download to fetch the 2K planetary maps used by
+MemoryGalaxyPage.jsx. npm run dev and npm run build also attempt this
+download automatically. If a download is unavailable, the scene falls back to
+a generated material so the page can still render.
+
+See ATTRIBUTION.md for source and license information.

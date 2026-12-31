@@ -150,42 +150,146 @@ function makeStarSpriteTexture() {
   return tex;
 }
 
-// 连续噪点回退贴图（无椭圆印章感）
-function fallbackTexture(arch, seed) {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 256;
-  const ctx = c.getContext('2d');
-  const img = ctx.createImageData(c.width, c.height);
-  const base = new THREE.Color(arch.color);
-  const rim = new THREE.Color(arch.rim);
-  for (let y = 0; y < c.height; y += 1) {
-    const v = y / c.height;
-    const band = Math.sin(v * Math.PI * (4 + (seed % 9)) + (seed % 7)) * 0.5 + 0.5;
-    for (let x = 0; x < c.width; x += 1) {
-      const u = x / c.width;
-      const n =
-        Math.sin(u * Math.PI * 6 + v * Math.PI * 4 + seed) * 0.25 +
-        Math.cos(u * Math.PI * 14 - v * Math.PI * 8 + seed * 0.3) * 0.15 +
-        rand(x * 13 + y * 97 + seed) * 0.08 +
-        Math.sin((u * 5 + Math.sin(v * 8 + seed) * 0.2) * Math.PI) * Math.cos(v * Math.PI * 7 + seed) * 0.12;
-      const mixT = clamp(band * 0.65 + n, 0, 1);
-      const r = THREE.MathUtils.lerp(base.r * 0.55, rim.r, mixT);
-      const g = THREE.MathUtils.lerp(base.g * 0.55, rim.g, mixT);
-      const b = THREE.MathUtils.lerp(base.b * 0.55, rim.b, mixT);
-      const idx = (y * c.width + x) * 4;
-      img.data[idx] = Math.round(r * 255);
-      img.data[idx + 1] = Math.round(g * 255);
-      img.data[idx + 2] = Math.round(b * 255);
-      img.data[idx + 3] = 255;
+// 有机地表程序化纹理：多尺度噪声 + 内容主题色，避免规则横带和油彩涂抹感
+function makeNoiseGrid(cols, rows, seed) {
+  const values = new Float32Array((cols + 1) * (rows + 1));
+  for (let y = 0; y <= rows; y += 1) {
+    for (let x = 0; x <= cols; x += 1) {
+      values[y * (cols + 1) + x] = rand(x * 127.1 + y * 311.7 + seed);
     }
   }
-  ctx.putImageData(img, 0, 0);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  return { cols, rows, values };
 }
 
+function sampleNoise(grid, u, v) {
+  const x = clamp(u, 0, 0.999999) * grid.cols;
+  const y = clamp(v, 0, 0.999999) * grid.rows;
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx0 = x - ix;
+  const fy0 = y - iy;
+  const fade = (n) => n * n * (3 - 2 * n);
+  const fx = fade(fx0);
+  const fy = fade(fy0);
+  const stride = grid.cols + 1;
+  const a = grid.values[iy * stride + ix];
+  const b = grid.values[iy * stride + ix + 1];
+  const c = grid.values[(iy + 1) * stride + ix];
+  const d = grid.values[(iy + 1) * stride + ix + 1];
+  return THREE.MathUtils.lerp(
+    THREE.MathUtils.lerp(a, b, fx),
+    THREE.MathUtils.lerp(c, d, fx),
+    fy,
+  );
+}
+function fallbackTexture(arch, seed) {
+  const width = 512;
+  const height = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const image = ctx.createImageData(width, height);
+  const bumpImage = ctx.createImageData(width, height);
+  const base = new THREE.Color(arch.color);
+  const highlight = new THREE.Color(arch.rim);
+  const deep = base.clone().multiplyScalar(0.42);
+  const baseSrgb = base.clone().convertLinearToSRGB();
+  const highSrgb = highlight.clone().convertLinearToSRGB();
+  const deepSrgb = deep.clone().convertLinearToSRGB();
+
+  // 先计算低频地形，再叠加细节；避免每颗星球都出现相同的横向条纹
+  const phaseX = rand(seed + 301) * 20;
+  const phaseY = rand(seed + 307) * 20;
+  const terrainScale = 5.2 + rand(seed + 313) * 3.4;
+  const detailScale = 17 + rand(seed + 317) * 8;
+  const landThreshold = 0.47 + rand(seed + 331) * 0.08;
+  const isWaterWorld = /海|水域|湖|河/.test(arch.name || '');
+  const isForestWorld = /树木|草地|花朵/.test(arch.name || '');
+  const isRockWorld = /山峦|岩石/.test(arch.name || '');
+  const warpGridX = makeNoiseGrid(48, 24, seed + 11);
+  const warpGridY = makeNoiseGrid(48, 24, seed + 29);
+  const terrainGrid = makeNoiseGrid(96, 48, seed + 47);
+  const detailGrid = makeNoiseGrid(192, 96, seed + 71);
+  const microGrid = makeNoiseGrid(256, 128, seed + 97);
+
+  for (let y = 0; y < height; y += 1) {
+    const v = y / height;
+    for (let x = 0; x < width; x += 1) {
+      const u = x / width;
+      const warpX = sampleNoise(warpGridX, u, v) - 0.5;
+      const warpY = sampleNoise(warpGridY, u, v) - 0.5;
+      const nx = u * (terrainScale / 5.2) + warpX * 0.12 + phaseX * 0.002;
+      const ny = v * (terrainScale / 5.2) + warpY * 0.1 + phaseY * 0.002;
+      const broad = sampleNoise(terrainGrid, nx, ny);
+      const detail = sampleNoise(detailGrid, u + warpX * 0.08, v + warpY * 0.08);
+      const micro = sampleNoise(microGrid, u, v);
+      const heightValue = broad * 0.72 + detail * 0.22 + micro * 0.06;
+      const ridge = Math.max(0, 1 - Math.abs(heightValue - landThreshold) * 15);
+      const continent = THREE.MathUtils.smoothstep(heightValue, landThreshold - 0.055, landThreshold + 0.075);
+
+      let low = deepSrgb;
+      let high = baseSrgb;
+      if (isWaterWorld) {
+        low = new THREE.Color('#092b49').convertLinearToSRGB();
+        high = new THREE.Color('#3c9bb0').convertLinearToSRGB();
+      } else if (isForestWorld) {
+        low = new THREE.Color('#173c35').convertLinearToSRGB();
+        high = new THREE.Color('#82a96b').convertLinearToSRGB();
+      } else if (isRockWorld) {
+        low = new THREE.Color('#493d38').convertLinearToSRGB();
+        high = new THREE.Color('#c49a73').convertLinearToSRGB();
+      }
+
+      const blend = isWaterWorld ? continent * 0.34 : continent;
+      const tint = new THREE.Color().copy(low).lerp(high, THREE.MathUtils.clamp(blend * 0.82 + detail * 0.18, 0, 1));
+      const shade = 0.78 + broad * 0.34 + detail * 0.12 + ridge * 0.08;
+      const grain = (micro - 0.5) * 0.045;
+      const idx = (y * width + x) * 4;
+      image.data[idx] = Math.round(THREE.MathUtils.clamp(tint.r * shade + grain, 0, 1) * 255);
+      image.data[idx + 1] = Math.round(THREE.MathUtils.clamp(tint.g * shade + grain, 0, 1) * 255);
+      image.data[idx + 2] = Math.round(THREE.MathUtils.clamp(tint.b * shade + grain, 0, 1) * 255);
+      image.data[idx + 3] = 255;
+      const bump = Math.round(THREE.MathUtils.clamp((heightValue - 0.28) * 1.8, 0, 1) * 255);
+      bumpImage.data[idx] = bump;
+      bumpImage.data[idx + 1] = bump;
+      bumpImage.data[idx + 2] = bump;
+      bumpImage.data[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+
+  // 少量细小云雾/地表纹理，不使用大块笔刷状色斑
+  const haze = ctx.createLinearGradient(0, 0, width, height);
+  haze.addColorStop(0, 'rgba(255,255,255,0.025)');
+  haze.addColorStop(0.5, 'rgba(255,255,255,0)');
+  haze.addColorStop(1, 'rgba(8,18,34,0.07)');
+  ctx.fillStyle = haze;
+  ctx.fillRect(0, 0, width, height);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = 8;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = width;
+  bumpCanvas.height = height;
+  const bumpContext = bumpCanvas.getContext('2d');
+  bumpContext.putImageData(bumpImage, 0, 0);
+  const bumpTexture = new THREE.CanvasTexture(bumpCanvas);
+  bumpTexture.wrapS = THREE.RepeatWrapping;
+  bumpTexture.wrapT = THREE.ClampToEdgeWrapping;
+  bumpTexture.anisotropy = 8;
+  bumpTexture.minFilter = THREE.LinearMipmapLinearFilter;
+  bumpTexture.magFilter = THREE.LinearFilter;
+  tex.userData.bumpMap = bumpTexture;
+  return tex;
+}
 function loadTextureSafe(loader, url, fallback) {
   if (!url || typeof window === 'undefined') return Promise.resolve(fallback);
   return new Promise((resolve) => {
@@ -193,6 +297,9 @@ function loadTextureSafe(loader, url, fallback) {
       url,
       (tex) => {
         tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 8;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.magFilter = THREE.LinearFilter;
         resolve(tex);
       },
       undefined,
@@ -325,7 +432,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
     if (!el) return undefined;
 
     const quality = qualityMode === 'auto' ? autoQuality : qualityMode;
-    const qualityConfig = { high: { dpr: 1.75, stars: 6000, segments: 56, antialias: true }, standard: { dpr: 1.25, stars: 3600, segments: 40, antialias: true }, light: { dpr: 0.9, stars: 1600, segments: 24, antialias: false } }[quality] || { dpr: 1.25, stars: 3600, segments: 40, antialias: true };
+    const qualityConfig = { high: { dpr: 1.75, stars: 4200, segments: 64, antialias: true }, standard: { dpr: 1.35, stars: 2400, segments: 56, antialias: true }, light: { dpr: 1.0, stars: 900, segments: 48, antialias: true } }[quality] || { dpr: 1.35, stars: 2400, segments: 56, antialias: true };
     const renderer = new THREE.WebGLRenderer({ antialias: qualityConfig.antialias, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, qualityConfig.dpr));
     renderer.setSize(el.clientWidth || window.innerWidth, el.clientHeight || window.innerHeight);
@@ -345,26 +452,46 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
     const starCount = qualityConfig.stars;
     const positions = new Float32Array(starCount * 3);
     const colors = new Float32Array(starCount * 3);
-    const cCore = new THREE.Color('#ffdca8');
-    const cArm = new THREE.Color('#6ca2f0');
-    const cDust = new THREE.Color('#b084e8');
+    const cCore = new THREE.Color('#d8e6ff');
+    const cArm = new THREE.Color('#8daed8');
+    const cDust = new THREE.Color('#b29acb');
+    const clusterCenters = Array.from({ length: 9 }, (_, j) => {
+      const a = rand(j * 19.3 + 5) * Math.PI * 2;
+      const z = (rand(j * 23.7 + 8) - 0.5) * 72;
+      const radius = 18 + rand(j * 31.1 + 2) * 65;
+      return new THREE.Vector3(Math.cos(a) * radius, z, Math.sin(a) * radius);
+    });
     for (let i = 0; i < starCount; i += 1) {
       const i3 = i * 3;
-      const frac = Math.pow(rand(i * 1.37), 0.65);
-      const r = 3 + frac * 98;
-      const branch = ((i % 2) * Math.PI) + r * 0.095;
-      const spread = 2.6 + r * 0.16;
-      positions[i3] = Math.cos(branch) * r + (rand(i * 2.13) - 0.5) * spread;
-      positions[i3 + 1] = (rand(i * 3.17) - 0.5) * (1.8 + (1 - frac) * 5.2);
-      positions[i3 + 2] = Math.sin(branch) * r + (rand(i * 4.71) - 0.5) * spread;
-      const mixed = cCore.clone().lerp(i % 6 === 0 ? cDust : cArm, frac);
+      const clustered = rand(i * 1.37 + 2) > 0.28;
+      let x; let y; let z;
+      if (clustered) {
+        const center = clusterCenters[Math.floor(rand(i * 2.19 + 4) * clusterCenters.length)];
+        const spread = 3.5 + rand(i * 3.11 + 7) * 10;
+        x = center.x + (rand(i * 4.13 + 1) - 0.5) * spread * 2;
+        y = center.y + (rand(i * 5.17 + 3) - 0.5) * spread * 1.25;
+        z = center.z + (rand(i * 6.71 + 9) - 0.5) * spread * 2;
+      } else {
+        const radius = 18 + Math.cbrt(rand(i * 7.31 + 11)) * 92;
+        const azimuth = rand(i * 8.13 + 13) * Math.PI * 2;
+        const vertical = rand(i * 9.17 + 17) * 2 - 1;
+        const horizontal = Math.sqrt(1 - vertical * vertical);
+        x = Math.cos(azimuth) * horizontal * radius;
+        y = vertical * radius * 0.55;
+        z = Math.sin(azimuth) * horizontal * radius;
+      }
+      positions[i3] = x;
+      positions[i3 + 1] = y;
+      positions[i3 + 2] = z;
+      const distanceMix = clamp(Math.sqrt(x * x + y * y + z * z) / 115, 0, 1);
+      const mixed = cCore.clone().lerp(rand(i * 10.3) > 0.84 ? cDust : cArm, distanceMix * 0.72);
       colors[i3] = mixed.r; colors[i3 + 1] = mixed.g; colors[i3 + 2] = mixed.b;
     }
     const starGeo = new THREE.BufferGeometry();
     starGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     starGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     const starMat = new THREE.PointsMaterial({
-      size: 1.45,
+      size: 0.92,
       map: starSprite,
       vertexColors: true,
       transparent: true,
@@ -374,9 +501,6 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
     });
     const stars = new THREE.Points(starGeo, starMat);
     scene.add(stars);
-
-    const coreMesh = new THREE.Mesh(new THREE.SphereGeometry(3.1, qualityConfig.segments, Math.max(16, Math.floor(qualityConfig.segments * 0.75))), new THREE.MeshBasicMaterial({ color: 0xffe4ad }));
-    scene.add(coreMesh);
 
     const loader = new THREE.TextureLoader();
     const nodes = [];
@@ -388,8 +512,8 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
 
       const fallback = fallbackTexture(p.archetype, p.seed);
       const mat = p.archetype.emissive
-        ? new THREE.MeshBasicMaterial({ map: fallback })
-        : new THREE.MeshStandardMaterial({ map: fallback, roughness: 0.78, metalness: 0.05 });
+        ? new THREE.MeshStandardMaterial({ map: fallback, bumpMap: fallback.userData.bumpMap, bumpScale: 0.035, roughness: 0.92, metalness: 0.0, emissive: new THREE.Color(p.archetype.color).multiplyScalar(0.025) })
+        : new THREE.MeshStandardMaterial({ map: fallback, bumpMap: fallback.userData.bumpMap, bumpScale: 0.045, roughness: 0.88, metalness: 0.015 });
 
       const mesh = new THREE.Mesh(new THREE.SphereGeometry(p.size, qualityConfig.segments, Math.max(16, Math.floor(qualityConfig.segments * 0.75))), mat);
       mesh.rotation.z = p.tilt;
@@ -557,8 +681,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
         fpsWindowStart = ts; fpsFrames = 0;
       }
 
-      stars.rotation.y += dt * 0.018;
-      coreMesh.rotation.y += dt * 0.1;
+      stars.rotation.y += dt * 0.006;
 
       const st = cameraStateRef.current;
       let trackPos = null;
@@ -608,11 +731,13 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
       starSprite.dispose();
       starGeo.dispose(); starMat.dispose();
       nodes.forEach(({ mesh, cloudMesh, mat }) => {
-        mesh.geometry.dispose(); mat.dispose();
+        mesh.geometry.dispose();
+        mat.map?.dispose();
+        mat.bumpMap?.dispose();
+        mat.dispose();
         mesh.children.forEach((child) => { if (child.geometry) child.geometry.dispose(); if (child.material) child.material.dispose(); });
         if (cloudMesh?.material) cloudMesh.material.dispose();
       });
-      coreMesh.geometry.dispose(); coreMesh.material.dispose();
       renderer.dispose(); renderer.forceContextLoss();
     };
   }, [planets, qualityMode, autoQuality]);

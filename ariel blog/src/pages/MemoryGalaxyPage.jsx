@@ -115,6 +115,7 @@ function seedPlanets(entries, positions) {
     return {
       ...e, key, mood, archetype, objects: objectsOf(e),
       position: { x: position.x, y: position.y, z: position.z },
+      groupKey: position.groupKey || null,
       size, spinSpeed: 0.22 + rand(h + 43) * 0.35,
       tilt: (rand(h + 59) - 0.5) * 0.45, seed: h,
     };
@@ -331,83 +332,206 @@ function createRimGlowMaterial(hexColor) {
 }
 
 
-function makeSelfStarTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 1024; canvas.height = 512;
-  const ctx = canvas.getContext('2d');
-  const bg = ctx.createLinearGradient(0, 0, 1024, 512);
-  bg.addColorStop(0, '#07134f'); bg.addColorStop(.35, '#202078');
-  bg.addColorStop(.68, '#075b83'); bg.addColorStop(1, '#24105b');
-  ctx.fillStyle = bg; ctx.fillRect(0, 0, 1024, 512);
-  const bands = [
-    ['rgba(60,190,255,.62)', 120, 90, 1.7], ['rgba(153,104,255,.52)', 340, 150, -1.1],
-    ['rgba(105,244,231,.42)', 570, 80, 2.4], ['rgba(255,164,218,.28)', 810, 160, -1.8],
-  ];
-  bands.forEach(([color, x, y, phase], i) => {
-    ctx.beginPath(); ctx.strokeStyle = color; ctx.lineWidth = 24 - i * 3;
-    ctx.shadowColor = color; ctx.shadowBlur = 30;
-    for (let px = -80; px <= 1100; px += 8) {
-      const py = y + Math.sin(px * .009 + phase) * (38 + i * 8) + Math.sin(px * .021 + phase * 2) * 14;
-      if (px === -80) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+function createAuroraRibbon(points, color, width, phase = 0) {
+  const curve = new THREE.CatmullRomCurve3(points);
+  const samples = 96;
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+  const base = [];
+  for (let i = 0; i <= samples; i += 1) {
+    const t = i / samples;
+    const point = curve.getPoint(t);
+    const tangent = curve.getTangent(t).normalize();
+    const radial = point.clone().normalize();
+    let side = new THREE.Vector3().crossVectors(tangent, radial).normalize();
+    if (side.lengthSq() < 0.001) side = new THREE.Vector3(0, 1, 0);
+    const half = width * (Math.sin(Math.PI * t) ** 0.55);
+    const a = point.clone().addScaledVector(side, half);
+    const b = point.clone().addScaledVector(side, -half);
+    base.push(a.x,a.y,a.z,b.x,b.y,b.z);
+    positions.push(a.x,a.y,a.z,b.x,b.y,b.z);
+    uvs.push(t,0,t,1);
+    if (i < samples) {
+      const k = i * 2;
+      indices.push(k,k+1,k+2,k+1,k+3,k+2);
     }
-    ctx.stroke();
-  });
-  ctx.shadowBlur = 0;
-  for (let i = 0; i < 180; i += 1) {
-    const x = rand(i * 17 + 4) * 1024, y = rand(i * 19 + 9) * 512;
-    ctx.fillStyle = `rgba(210,240,255,${.08 + rand(i * 23) * .28})`;
-    ctx.beginPath(); ctx.arc(x, y, .5 + rand(i * 29) * 1.6, 0, Math.PI * 2); ctx.fill();
   }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 8;
-  return texture;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  geometry.userData.basePositions = new Float32Array(base);
+  geometry.userData.flowPhase = phase;
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+    color, transparent: true, opacity: 0.28, side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  }));
+  return mesh;
 }
 
 function createSelfStar(segments = 56) {
   const group = new THREE.Group();
-  const texture = makeSelfStarTexture();
-  const core = new THREE.Mesh(
-    new THREE.SphereGeometry(5.2, segments, Math.max(24, Math.floor(segments * .7))),
-    new THREE.MeshStandardMaterial({ map: texture, emissiveMap: texture, emissive: new THREE.Color('#627cff'), emissiveIntensity: .62, roughness: .58, metalness: .12 }),
-  );
-  core.rotation.z = -.22;
-  group.add(core);
-  const rim = new THREE.Mesh(new THREE.SphereGeometry(5.34, segments, 40), createRimGlowMaterial('#6edcff'));
-  group.add(rim);
-  const halo = new THREE.Mesh(new THREE.SphereGeometry(7.1, 48, 32), new THREE.MeshBasicMaterial({ color: '#355dff', transparent: true, opacity: .075, side: THREE.BackSide, depthWrite: false }));
-  group.add(halo);
-  const ribbons = [];
-  const ribbonColors = ['#75eaff', '#a58cff', '#c0f5ff'];
-  ribbonColors.forEach((color, i) => {
-    const points = [];
-    const phase = [0.35, 2.15, 4.25][i];
-    for (let j = 0; j <= 72; j += 1) {
-      const t = j / 72;
-      const x = -7.2 + t * 14.4;
-      const y = Math.sin(t * Math.PI * (1.15 + i * 0.12) + phase) * (2.0 + i * 0.55) + (i - 1) * 1.2;
-      const z = Math.cos(t * Math.PI * 1.35 + phase) * (2.5 + i * 0.45);
-      points.push(new THREE.Vector3(x, y, z));
-    }
-    const curve = new THREE.CatmullRomCurve3(points);
-    const line = new THREE.Mesh(
-      new THREE.TubeGeometry(curve, 100, i === 1 ? 0.045 : 0.07, 5, false),
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.46, blending: THREE.AdditiveBlending, depthWrite: false }),
-    );
-    line.rotation.set((i - 1) * 0.34, phase * 0.12, (i - 1) * 0.22);
-    group.add(line);
-    ribbons.push(line);
+  const coreMaterial = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uBlue: { value: new THREE.Color('#1729a8') },
+      uViolet: { value: new THREE.Color('#6747d8') },
+      uCyan: { value: new THREE.Color('#42d8e8') },
+      uPink: { value: new THREE.Color('#d98bd5') },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      void main() {
+        vUv = uv;
+        vNormalView = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform vec3 uBlue;
+      uniform vec3 uViolet;
+      uniform vec3 uCyan;
+      uniform vec3 uPink;
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      float hash(vec2 p) { return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+      float noise(vec2 p) {
+        vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+        return mix(mix(hash(i),hash(i+vec2(1.0,0.0)),f.x),
+          mix(hash(i+vec2(0.0,1.0)),hash(i+vec2(1.0,1.0)),f.x),f.y);
+      }
+      void main() {
+        vec2 uv=vUv;
+        float n=noise(uv*vec2(8.0,5.0)+vec2(uTime*.035,-uTime*.022));
+        float d=noise(uv*vec2(19.0,12.0)-vec2(uTime*.018,uTime*.012));
+        float wave=sin((uv.x*8.0+n*3.0+sin(uv.y*9.0+uTime*.12))*3.0);
+        float aurora=smoothstep(.48,.88,wave*.5+.5);
+        vec3 color=mix(uBlue,uViolet,smoothstep(.18,.82,n));
+        color=mix(color,uCyan,aurora*.36);
+        color=mix(color,uPink,smoothstep(.72,.96,d)*.13);
+        color*=.82+n*.24+d*.08;
+        float fresnel=pow(1.0-max(dot(normalize(vNormalView),vec3(0.0,0.0,1.0)),0.0),2.0);
+        color+=uCyan*fresnel*.22;
+        gl_FragColor=vec4(color,1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
   });
-  const crystals = [];
-  ['#8cecff', '#b99aff', '#f1b9e8'].forEach((color, i) => {
-    const mesh = new THREE.Mesh(new THREE.OctahedronGeometry(.2 + (i % 2) * .06, 0), new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: .65, metalness: .2, roughness: .3 }));
-    const a = i * 2.37 + .4;
-    mesh.position.set(Math.cos(a) * (6.8 + (i % 2)), Math.sin(a * 1.3) * 5.8, Math.sin(a) * 4.8);
-    mesh.userData.floatPhase = a;
-    mesh.userData.baseY = mesh.position.y;
+  const core = new THREE.Mesh(
+    new THREE.SphereGeometry(5.2, segments, Math.max(24, Math.floor(segments*.7))),
+    coreMaterial,
+  );
+  core.rotation.z = -0.12;
+  group.add(core);
+  const rim = new THREE.Mesh(new THREE.SphereGeometry(5.31, segments, 40), createRimGlowMaterial('#79eaff'));
+  group.add(rim);
+  const halo = new THREE.Mesh(
+    new THREE.SphereGeometry(7.25, 48, 32),
+    new THREE.MeshBasicMaterial({
+      color:'#3656d8', transparent:true, opacity:.045, side:THREE.BackSide,
+      depthWrite:false, blending:THREE.AdditiveBlending,
+    }),
+  );
+  group.add(halo);
+
+  // Open, asymmetrical aurora veils: no closed orbital paths.
+  const ribbons = [];
+  const specs = [
+    {color:'#75eaff',width:.30,phase:.2,lift:1.5,spread:5.0,twist:1.1},
+    {color:'#a58cff',width:.22,phase:1.7,lift:-1.9,spread:4.0,twist:2.0},
+    {color:'#c0f5ff',width:.16,phase:3.1,lift:2.6,spread:3.5,twist:.7},
+  ];
+  specs.forEach((s) => {
+    const points = [];
+    for (let j=0;j<=10;j+=1) {
+      const t=j/10, angle=-1.85+t*3.55+s.phase*.18;
+      const radius=5.55+Math.sin(t*Math.PI)*s.spread*.18;
+      points.push(new THREE.Vector3(
+        Math.cos(angle)*radius+Math.sin(t*5+s.phase)*.8,
+        Math.sin(angle)*radius*.72+s.lift*(t-.5),
+        Math.sin(t*Math.PI*s.twist+s.phase)*2.4+Math.cos(angle)*1.4,
+      ));
+    }
+    const ribbon=createAuroraRibbon(points,s.color,s.width,s.phase);
+    group.add(ribbon); ribbons.push(ribbon);
+  });
+
+  const crystals=[];
+  [
+    {color:'#8cecff',x:6.4,y:2.1,z:1.2,size:.14},
+    {color:'#b99aff',x:-5.9,y:-3.4,z:2.4,size:.12},
+    {color:'#f1b9e8',x:2.0,y:6.1,z:-1.5,size:.11},
+  ].forEach((item,i)=>{
+    const mesh=new THREE.Mesh(new THREE.OctahedronGeometry(item.size,0),
+      new THREE.MeshBasicMaterial({color:item.color,transparent:true,opacity:.82}));
+    mesh.position.set(item.x,item.y,item.z);
+    mesh.userData.floatPhase=i*2.1+.4; mesh.userData.baseY=item.y;
     group.add(mesh); crystals.push(mesh);
   });
-  return { group, core, ribbons, halo, crystals, texture };
+  return {group,core,ribbons,halo,crystals,texture:null};
+}
+
+function createNebulaTexture(colorHex) {
+  const canvas=document.createElement('canvas');
+  canvas.width=256; canvas.height=256;
+  const ctx=canvas.getContext('2d');
+  const color=new THREE.Color(colorHex).convertLinearToSRGB();
+  const r=Math.round(color.r*255),g=Math.round(color.g*255),b=Math.round(color.b*255);
+  const gradient=ctx.createRadialGradient(128,128,8,128,128,126);
+  gradient.addColorStop(0,`rgba(${r},${g},${b},0.28)`);
+  gradient.addColorStop(.28,`rgba(${r},${g},${b},0.18)`);
+  gradient.addColorStop(.62,`rgba(${r},${g},${b},0.07)`);
+  gradient.addColorStop(1,`rgba(${r},${g},${b},0)`);
+  ctx.fillStyle=gradient; ctx.fillRect(0,0,256,256);
+  for(let i=0;i<7;i+=1){
+    const x=72+rand(i*13.7+r)*112,y=70+rand(i*17.1+g)*112;
+    const radius=24+rand(i*23.3+b)*34;
+    const lobe=ctx.createRadialGradient(x,y,2,x,y,radius);
+    lobe.addColorStop(0,`rgba(${r},${g},${b},0.11)`);
+    lobe.addColorStop(1,`rgba(${r},${g},${b},0)`);
+    ctx.fillStyle=lobe; ctx.fillRect(x-radius,y-radius,radius*2,radius*2);
+  }
+  const texture=new THREE.CanvasTexture(canvas);
+  texture.colorSpace=THREE.SRGBColorSpace;
+  return texture;
+}
+
+function createMemoryNebulae(planets) {
+  if(!planets.length) return [];
+  const groups=new Map();
+  planets.forEach((planet)=>{
+    const p=planet.position;
+    const key=planet.groupKey || `region:${Math.round(p.x/42)}:${Math.round(p.y/34)}:${Math.round(p.z/42)}`;
+    if(!groups.has(key)) groups.set(key,[]);
+    groups.get(key).push(planet);
+  });
+  const result=[];
+  let index=0;
+  groups.forEach((members)=>{
+    const center=new THREE.Vector3();
+    members.forEach(p=>center.add(new THREE.Vector3(p.position.x,p.position.y,p.position.z)));
+    center.multiplyScalar(1/members.length);
+    const color=members.reduce((sum,p)=>sum.add(new THREE.Color(p.mood.color)),new THREE.Color(0,0,0)).multiplyScalar(1/members.length);
+    const texture=createNebulaTexture(`#${color.getHexString()}`);
+    const material=new THREE.SpriteMaterial({
+      map:texture,color:0xffffff,transparent:true,
+      opacity: members.length > 1 ? 0.58 : 0.32,
+      blending:THREE.AdditiveBlending,depthWrite:false,depthTest:false,
+    });
+    const sprite=new THREE.Sprite(material);
+    const scale=members.length>1?46+Math.sqrt(members.length)*14:29;
+    sprite.position.copy(center);
+    sprite.scale.set(scale*(1.15+rand(index+3)*.55),scale*(.72+rand(index+9)*.35),1);
+    sprite.renderOrder=-2;
+    result.push({sprite,texture,material,phase:rand(index+17)*Math.PI*2});
+    index+=1;
+  });
+  return result;
 }
 
 function calculateUniverseFraming(planets, selfPosition) {
@@ -549,19 +673,26 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
     const cCore = new THREE.Color('#d8e6ff');
     const cArm = new THREE.Color('#8daed8');
     const cDust = new THREE.Color('#b29acb');
-    const clusterCenters = Array.from({ length: 9 }, (_, j) => {
-      const a = rand(j * 19.3 + 5) * Math.PI * 2;
-      const z = (rand(j * 23.7 + 8) - 0.5) * 72;
-      const radius = 18 + rand(j * 31.1 + 2) * 65;
-      return new THREE.Vector3(Math.cos(a) * radius, z, Math.sin(a) * radius);
-    });
+    const clusterCenters = planets.length
+      ? planets.map((planet) => new THREE.Vector3(
+          planet.position.x, planet.position.y, planet.position.z,
+        ))
+      : Array.from({ length: 5 }, (_, j) => {
+          const a = rand(j * 19.3 + 5) * Math.PI * 2;
+          const radius = 24 + rand(j * 31.1 + 2) * 45;
+          return new THREE.Vector3(
+            Math.cos(a) * radius,
+            (rand(j * 23.7 + 8) - 0.5) * 40,
+            Math.sin(a) * radius,
+          );
+        });
     for (let i = 0; i < starCount; i += 1) {
       const i3 = i * 3;
       const clustered = rand(i * 1.37 + 2) > 0.28;
       let x; let y; let z;
       if (clustered) {
         const center = clusterCenters[Math.floor(rand(i * 2.19 + 4) * clusterCenters.length)];
-        const spread = 3.5 + rand(i * 3.11 + 7) * 10;
+        const spread = 2.8 + rand(i * 3.11 + 7) * 7;
         x = center.x + (rand(i * 4.13 + 1) - 0.5) * spread * 2;
         y = center.y + (rand(i * 5.17 + 3) - 0.5) * spread * 1.25;
         z = center.z + (rand(i * 6.71 + 9) - 0.5) * spread * 2;
@@ -585,21 +716,25 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
     starGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     starGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     const starMat = new THREE.PointsMaterial({
-      size: 0.62,
+      size: 0.48,
       map: starSprite,
       vertexColors: true,
       transparent: true,
-      opacity: 0.58,
+      opacity: 0.38,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     const stars = new THREE.Points(starGeo, starMat);
     scene.add(stars);
 
+    // Nebulae grow from the actual article positions and mood colors.
+    const memoryNebulae = createMemoryNebulae(planets);
+    memoryNebulae.forEach(({ sprite }) => scene.add(sprite));
+
     const selfStar = createSelfStar(qualityConfig.segments);
     selfStar.group.position.set(selfPosition.x, selfPosition.y, selfPosition.z);
     scene.add(selfStar.group);
-    const selfLight = new THREE.PointLight(0x6b8cff, 85, 42, 1.7);
+    const selfLight = new THREE.PointLight(0x6b8cff, 24, 34, 1.7);
     selfLight.position.copy(selfStar.group.position); scene.add(selfLight);
 
     const loader = new THREE.TextureLoader();
@@ -636,10 +771,24 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
       }
 
       if (p.archetype.ring) {
-        const ringGeo = new THREE.RingGeometry(p.size * 1.38, p.size * 2.25, 96);
-        const ringMat = new THREE.MeshBasicMaterial({ color: p.archetype.rim, side: THREE.DoubleSide, transparent: true, opacity: 0.52 });
+        const ringGeo = new THREE.RingGeometry(p.size * 1.22, p.size * 1.72, 128);
+        const ringMat = new THREE.ShaderMaterial({
+          transparent: true, depthWrite: false, side: THREE.DoubleSide,
+          uniforms: { uColor: { value: new THREE.Color(p.archetype.rim) } },
+          vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+          fragmentShader: `
+            uniform vec3 uColor; varying vec2 vUv;
+            void main(){
+              float radius=length(vUv-vec2(.5))*2.0;
+              float bands=.55+.22*sin(radius*115.0)+.12*sin(radius*47.0);
+              float edge=smoothstep(0.0,.12,radius)*(1.0-smoothstep(.88,1.0,radius));
+              gl_FragColor=vec4(uColor,bands*edge*.28);
+            }
+          `,
+        });
         const ring = new THREE.Mesh(ringGeo, ringMat);
-        ring.rotation.x = Math.PI / 2 - 0.25;
+        ring.rotation.set(Math.PI / 2.0 - .34, .12, (rand(p.seed + 211) - .5) * .28);
+        ring.scale.set(1.0, .82, 1.0);
         mesh.add(ring);
       }
 
@@ -783,12 +932,28 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
       }
 
       stars.rotation.y += dt * 0.006;
-      selfStar.core.rotation.y += dt * 0.075;
-      selfStar.core.rotation.x += dt * 0.018;
-      selfStar.halo.material.opacity = 0.065 + (Math.sin(elapsed * 1.15) + 1) * 0.018;
+      selfStar.core.material.uniforms.uTime.value = elapsed;
+      selfStar.core.rotation.y += dt * 0.018;
+      selfStar.core.rotation.x = -0.12 + Math.sin(elapsed * 0.12) * 0.012;
+      selfStar.halo.material.opacity = 0.035 + (Math.sin(elapsed * 0.72) + 1) * 0.012;
       selfStar.ribbons.forEach((ribbon, i) => {
-        ribbon.rotation.y += dt * (i % 2 ? 0.035 : -0.028);
-        ribbon.rotation.x += dt * (i % 3 === 0 ? 0.018 : -0.012);
+        const attribute = ribbon.geometry.attributes.position;
+        const base = ribbon.geometry.userData.basePositions;
+        const phase = ribbon.geometry.userData.flowPhase;
+        for (let vertex=0;vertex<attribute.count;vertex+=1) {
+          const offset=vertex*3, pointIndex=Math.floor(vertex/2), t=pointIndex/96;
+          const wave=Math.sin(t*8+elapsed*(.48+i*.09)+phase)*.16
+            +Math.sin(t*15-elapsed*.31+phase)*.07;
+          attribute.array[offset]=base[offset]+wave * (i % 2 ? 0.5 : 0.25);
+          attribute.array[offset+1]=base[offset+1]+wave;
+          attribute.array[offset+2]=base[offset+2]+Math.cos(t*6+elapsed*.42+phase)*.12;
+        }
+        attribute.needsUpdate=true;
+        ribbon.geometry.computeVertexNormals();
+      });
+      memoryNebulae.forEach(({sprite,phase},i)=>{
+        const pulse=.94+Math.sin(elapsed*.16+phase)*.06;
+        sprite.material.opacity = (planets.length ? 0.48 : 0) * pulse;
       });
       selfStar.crystals.forEach((crystal, i) => {
         const phase = crystal.userData.floatPhase;
@@ -843,6 +1008,9 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
       window.removeEventListener('resize', onResize);
       starSprite.dispose();
       starGeo.dispose(); starMat.dispose();
+      memoryNebulae.forEach(({sprite,texture,material}) => {
+        scene.remove(sprite); texture.dispose(); material.dispose();
+      });
       const disposedTextures = new Set();
       selfStar.group.traverse((object) => {
         if (object.geometry) object.geometry.dispose();

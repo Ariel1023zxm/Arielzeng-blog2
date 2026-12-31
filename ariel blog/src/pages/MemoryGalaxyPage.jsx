@@ -95,7 +95,10 @@ function archetypeOf(e, mood, seed) {
     ring,
     clouds: Boolean(chosen.clouds) || has('海', '天空', '云', '雨', '雾', '梦'),
     emissive: chosen.emissive || mood.key === 'bright' && chosen.id === 'sun',
-    mapUrl: null, bumpUrl: null, cloudUrl: null,
+    mapUrl: chosen.mapUrl || null,
+    bumpUrl: chosen.bumpUrl || null,
+    cloudUrl: chosen.cloudUrl || null,
+    ringUrl: chosen.ringUrl || null,
   };
 }
 
@@ -210,6 +213,10 @@ function fallbackTexture(arch, seed) {
   const terrainGrid = makeNoiseGrid(96, 48, seed + 47);
   const detailGrid = makeNoiseGrid(192, 96, seed + 71);
   const microGrid = makeNoiseGrid(256, 128, seed + 97);
+  const craterCenters = Array.from({ length: 34 }, (_, i) => ({
+    x: rand(seed + 401 + i * 13.1), y: rand(seed + 407 + i * 17.7),
+    r: 0.008 + rand(seed + 419 + i * 19.3) * 0.026,
+  }));
 
   for (let y = 0; y < height; y += 1) {
     const v = y / height;
@@ -240,10 +247,56 @@ function fallbackTexture(arch, seed) {
       }
 
       const blend = isWaterWorld ? continent * 0.34 : continent;
-      const tint = new THREE.Color().copy(low).lerp(high, THREE.MathUtils.clamp(blend * 0.82 + detail * 0.18, 0, 1));
-      const shade = 0.78 + broad * 0.34 + detail * 0.12 + ridge * 0.08;
+      let tint = new THREE.Color().copy(low).lerp(high, THREE.MathUtils.clamp(blend * 0.82 + detail * 0.18, 0, 1));
+      let shade = 0.76 + broad * 0.34 + detail * 0.12 + ridge * 0.08;
       const grain = (micro - 0.5) * 0.045;
       const idx = (y * width + x) * 4;
+      // Give each fallback archetype a genuinely different physical surface language.
+      if (arch.id === 'jupiter' || arch.id === 'saturn') {
+        const latitude = y / height;
+        const bandNoise = sampleNoise(detailGrid, u * 2.2 + phaseX * .01, v * 1.8);
+        const bands = Math.sin(latitude * (arch.id === 'jupiter' ? 47 : 34) + bandNoise * 5.2 + phaseY) * .5 + .5;
+        const storm = Math.pow(Math.max(0, 1 - Math.hypot((u - (.28 + rand(seed + 501) * .4)) * 5.5, (v - .53) * 12)), 2.0);
+        const gasBase = arch.id === 'jupiter' ? new THREE.Color('#9b6749') : new THREE.Color('#a98c65');
+        const gasLight = arch.id === 'jupiter' ? new THREE.Color('#e0bd91') : new THREE.Color('#ead8ad');
+        tint.copy(gasBase).lerp(gasLight, THREE.MathUtils.clamp(bands * .72 + bandNoise * .28 + storm * .35, 0, 1));
+        shade = .78 + bandNoise * .28 + storm * .18;
+      } else if (arch.id === 'moon') {
+        let crater = 0;
+        craterCenters.forEach((c) => {
+          const dx = Math.min(Math.abs(u - c.x), 1 - Math.abs(u - c.x));
+          const dy = (v - c.y) * .72;
+          const dist = Math.hypot(dx, dy);
+          const rim = Math.exp(-Math.pow((dist - c.r) / (c.r * .22), 2));
+          const bowl = Math.exp(-Math.pow(dist / (c.r * .72), 2));
+          crater += rim * .16 - bowl * .19;
+        });
+        tint.setRGB(.42 + broad * .22 + crater, .44 + broad * .22 + crater, .48 + broad * .23 + crater);
+        shade = .72 + detail * .24 + crater;
+      } else if (arch.id === 'mars') {
+        const dust = sampleNoise(detailGrid, u * 3.1 + phaseX, v * 2.6 + phaseY);
+        const iron = new THREE.Color('#a94f35').lerp(new THREE.Color('#e19a68'), THREE.MathUtils.clamp(broad * .72 + dust * .28, 0, 1));
+        tint.copy(iron);
+        shade = .72 + broad * .32 + ridge * .16;
+      } else if (arch.id === 'neptune') {
+        const swirl = sampleNoise(warpGridX, u * 2.0 + broad * .16, v * 2.2 - detail * .12);
+        tint.set('#123b78').lerp(new THREE.Color('#438fc0'), THREE.MathUtils.clamp(swirl * .72 + broad * .28, 0, 1));
+        const storm = Math.pow(Math.max(0, 1 - Math.hypot((u - .67) * 5.0, (v - .43) * 10.0)), 2.0);
+        tint.lerp(new THREE.Color('#8ab8d2'), storm * .45);
+        shade = .72 + broad * .3 + detail * .12;
+      } else if (arch.id === 'sun') {
+        const plasma = sampleNoise(terrainGrid, u * 3.0 + phaseX, v * 3.0 + phaseY);
+        tint.set('#9b3d19').lerp(new THREE.Color('#ffd36c'), THREE.MathUtils.clamp(plasma * .78 + detail * .22, 0, 1));
+        const granulation = Math.sin(u * 95 + broad * 14) * Math.sin(v * 75 + detail * 11) * .05;
+        shade = .9 + plasma * .25 + granulation;
+      } else if (arch.id === 'earth') {
+        const ocean = new THREE.Color('#123f68');
+        const land = new THREE.Color('#5f9368').lerp(new THREE.Color('#b3a477'), detail * .5);
+        tint.copy(ocean).lerp(land, THREE.MathUtils.smoothstep(heightValue, .48, .62));
+        const cloud = Math.pow(sampleNoise(microGrid, u * 1.7 + phaseX, v * 1.4 + phaseY), 5.0);
+        tint.lerp(new THREE.Color('#d7e3e7'), cloud * .2);
+        shade = .74 + broad * .28 + detail * .1;
+      }
       image.data[idx] = Math.round(THREE.MathUtils.clamp(tint.r * shade + grain, 0, 1) * 255);
       image.data[idx + 1] = Math.round(THREE.MathUtils.clamp(tint.g * shade + grain, 0, 1) * 255);
       image.data[idx + 2] = Math.round(THREE.MathUtils.clamp(tint.b * shade + grain, 0, 1) * 255);
@@ -384,15 +437,18 @@ function createSelfStar(segments = 56) {
   const coreMaterial = new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
-      uBlue: { value: new THREE.Color('#1729a8') },
-      uViolet: { value: new THREE.Color('#6747d8') },
-      uCyan: { value: new THREE.Color('#42d8e8') },
-      uPink: { value: new THREE.Color('#d98bd5') },
+      uBlue: { value: new THREE.Color('#101c55') },
+      uDeep: { value: new THREE.Color('#070d28') },
+      uViolet: { value: new THREE.Color('#40347f') },
+      uCyan: { value: new THREE.Color('#48cbd5') },
+      uPink: { value: new THREE.Color('#9865a8') },
     },
     vertexShader: `
-      varying vec2 vUv;
+      varying vec3 vPosition;
       varying vec3 vNormalView;
+      varying vec2 vUv;
       void main() {
+        vPosition = position;
         vUv = uv;
         vNormalView = normalize(normalMatrix * normal);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
@@ -401,30 +457,52 @@ function createSelfStar(segments = 56) {
     fragmentShader: `
       uniform float uTime;
       uniform vec3 uBlue;
+      uniform vec3 uDeep;
       uniform vec3 uViolet;
       uniform vec3 uCyan;
       uniform vec3 uPink;
-      varying vec2 vUv;
+      varying vec3 vPosition;
       varying vec3 vNormalView;
-      float hash(vec2 p) { return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
-      float noise(vec2 p) {
-        vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
-        return mix(mix(hash(i),hash(i+vec2(1.0,0.0)),f.x),
-          mix(hash(i+vec2(0.0,1.0)),hash(i+vec2(1.0,1.0)),f.x),f.y);
+      varying vec2 vUv;
+      float hash31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
+      float noise3(vec3 x) {
+        vec3 i = floor(x), f = fract(x);
+        f = f*f*(3.0-2.0*f);
+        return mix(mix(mix(hash31(i), hash31(i+vec3(1,0,0)), f.x), mix(hash31(i+vec3(0,1,0)), hash31(i+vec3(1,1,0)), f.x), f.y),
+                   mix(mix(hash31(i+vec3(0,0,1)), hash31(i+vec3(1,0,1)), f.x), mix(hash31(i+vec3(0,1,1)), hash31(i+vec3(1,1,1)), f.x), f.y), f.z);
+      }
+      float fbm(vec3 p) {
+        float v = 0.0, a = 0.52;
+        for (int i=0; i<5; i++) { v += noise3(p)*a; p = p*2.03 + 7.1; a *= 0.5; }
+        return v;
       }
       void main() {
-        vec2 uv=vUv;
-        float n=noise(uv*vec2(8.0,5.0)+vec2(uTime*.035,-uTime*.022));
-        float d=noise(uv*vec2(19.0,12.0)-vec2(uTime*.018,uTime*.012));
-        float wave=sin((uv.x*8.0+n*3.0+sin(uv.y*9.0+uTime*.12))*3.0);
-        float aurora=smoothstep(.48,.88,wave*.5+.5);
-        vec3 color=mix(uBlue,uViolet,smoothstep(.18,.82,n));
-        color=mix(color,uCyan,aurora*.36);
-        color=mix(color,uPink,smoothstep(.72,.96,d)*.13);
-        color*=.82+n*.24+d*.08;
-        float fresnel=pow(1.0-max(dot(normalize(vNormalView),vec3(0.0,0.0,1.0)),0.0),2.0);
-        color+=uCyan*fresnel*.22;
-        gl_FragColor=vec4(color,1.0);
+        vec3 p = normalize(vPosition);
+        float drift = uTime * 0.012;
+        vec3 warped = p*3.1 + vec3(fbm(p*2.0+drift), fbm(p.yzx*2.3-drift), fbm(p.zxy*2.1+drift*.7))*1.45;
+        float continent = fbm(warped*2.1);
+        float ridges = 1.0-abs(fbm(warped*4.7)-0.5)*2.0;
+        float fine = fbm(warped*10.0);
+        vec3 color = mix(uDeep, uBlue, smoothstep(.25,.72,continent));
+        color = mix(color, uViolet, smoothstep(.49,.78,fbm(warped*1.35+4.0))*.62);
+        color = mix(color, vec3(.20,.29,.48), smoothstep(.66,.83,ridges)*.22);
+        // Surface-bound aurora: broad, irregular ribbons that drift over the terrain.
+        float auroraField = fbm(p*5.0 + vec3(drift*1.8, -drift, drift*.6));
+        float auroraWave = sin((p.x*7.0 + p.z*5.0 + auroraField*5.2 + sin(p.y*8.0+drift*2.0))*2.2);
+        float aurora = smoothstep(.70,.94,auroraWave*.5+.5) * smoothstep(.36,.72,continent);
+        color = mix(color, uCyan, aurora*.48);
+        float veil = smoothstep(.74,.91,fbm(p*3.2+vec3(5.0,-drift,2.0)));
+        color = mix(color, uPink, veil*.13);
+        color += (fine-.5)*.055;
+        vec3 N = normalize(vNormalView);
+        vec3 L = normalize(vec3(-0.48,0.62,0.62));
+        float diffuse = max(dot(N,L),0.0);
+        float night = smoothstep(-.12,.38,dot(N,L));
+        float terminator = mix(.20,1.0,smoothstep(-.15,.55,dot(N,L)));
+        color *= terminator;
+        float limb = pow(1.0-max(dot(N,vec3(0.0,0.0,1.0)),0.0),3.0);
+        color += uCyan*limb*.10;
+        gl_FragColor = vec4(color,1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
@@ -436,51 +514,20 @@ function createSelfStar(segments = 56) {
   );
   core.rotation.z = -0.12;
   group.add(core);
-  const rim = new THREE.Mesh(new THREE.SphereGeometry(5.31, segments, 40), createRimGlowMaterial('#79eaff'));
+  const rim = new THREE.Mesh(new THREE.SphereGeometry(5.31, segments, 40), createRimGlowMaterial('#6b9fd0'));
   group.add(rim);
   const halo = new THREE.Mesh(
     new THREE.SphereGeometry(7.25, 48, 32),
     new THREE.MeshBasicMaterial({
-      color:'#3656d8', transparent:true, opacity:.045, side:THREE.BackSide,
+      color:'#304b91', transparent:true, opacity:.022, side:THREE.BackSide,
       depthWrite:false, blending:THREE.AdditiveBlending,
     }),
   );
   group.add(halo);
 
-  // Open, asymmetrical aurora veils: no closed orbital paths.
+  // Aurora is rendered on the planet surface; no detached orbital ribbons or floating crystals.
   const ribbons = [];
-  const specs = [
-    {color:'#75eaff',width:.30,phase:.2,lift:1.5,spread:5.0,twist:1.1},
-    {color:'#a58cff',width:.22,phase:1.7,lift:-1.9,spread:4.0,twist:2.0},
-    {color:'#c0f5ff',width:.16,phase:3.1,lift:2.6,spread:3.5,twist:.7},
-  ];
-  specs.forEach((s) => {
-    const points = [];
-    for (let j=0;j<=10;j+=1) {
-      const t=j/10, angle=-1.85+t*3.55+s.phase*.18;
-      const radius=5.55+Math.sin(t*Math.PI)*s.spread*.18;
-      points.push(new THREE.Vector3(
-        Math.cos(angle)*radius+Math.sin(t*5+s.phase)*.8,
-        Math.sin(angle)*radius*.72+s.lift*(t-.5),
-        Math.sin(t*Math.PI*s.twist+s.phase)*2.4+Math.cos(angle)*1.4,
-      ));
-    }
-    const ribbon=createAuroraRibbon(points,s.color,s.width,s.phase);
-    group.add(ribbon); ribbons.push(ribbon);
-  });
-
-  const crystals=[];
-  [
-    {color:'#8cecff',x:6.4,y:2.1,z:1.2,size:.14},
-    {color:'#b99aff',x:-5.9,y:-3.4,z:2.4,size:.12},
-    {color:'#f1b9e8',x:2.0,y:6.1,z:-1.5,size:.11},
-  ].forEach((item,i)=>{
-    const mesh=new THREE.Mesh(new THREE.OctahedronGeometry(item.size,0),
-      new THREE.MeshBasicMaterial({color:item.color,transparent:true,opacity:.82}));
-    mesh.position.set(item.x,item.y,item.z);
-    mesh.userData.floatPhase=i*2.1+.4; mesh.userData.baseY=item.y;
-    group.add(mesh); crystals.push(mesh);
-  });
+  const crystals = [];
   return {group,core,ribbons,halo,crystals,texture:null};
 }
 
@@ -506,10 +553,10 @@ function createNebulaTexture(colorHex, variant = 0) {
     return { columns, rows, values };
   };
   const grids = [
-    makeGrid(5, 4, variant * 91 + baseR * 0.7 + 11),
-    makeGrid(10, 7, variant * 137 + baseG * 0.9 + 23),
-    makeGrid(21, 15, variant * 173 + baseB * 1.1 + 37),
-    makeGrid(43, 31, variant * 211 + baseR + baseG + 53),
+    makeGrid(7, 5, variant * 91 + baseR * 0.7 + 11),
+    makeGrid(15, 10, variant * 137 + baseG * 0.9 + 23),
+    makeGrid(31, 22, variant * 173 + baseB * 1.1 + 37),
+    makeGrid(61, 44, variant * 211 + baseR + baseG + 53),
   ];
   const smooth = (t) => t * t * (3 - 2 * t);
   const sampleNoise = (grid, u, v) => {
@@ -537,15 +584,21 @@ function createNebulaTexture(colorHex, variant = 0) {
       const n3 = sampleNoise(grids[3], u, v);
       const noise = n0 * 0.38 + n1 * 0.29 + n2 * 0.21 + n3 * 0.12;
 
-      // An offset, uneven elliptical envelope keeps the cloud broad but soft.
-      const dx = (u - 0.49) / 0.56;
-      const dy = (v - 0.51) / 0.62;
+      // Irregular cloud silhouette with a wide feathered falloff. The alpha
+      // reaches zero well before the rectangular canvas edge, preventing the
+      // sprite card from reading as a visible horizontal/rectangular patch.
+      const warpX = (n1 - 0.5) * 0.12 + (n3 - 0.5) * 0.045;
+      const warpY = (n2 - 0.5) * 0.14 + (n0 - 0.5) * 0.04;
+      const dx = (u - 0.49 + warpX) / 0.53;
+      const dy = (v - 0.51 + warpY) / 0.57;
       const radius = Math.sqrt(dx * dx + dy * dy);
-      const edgeNoise = (n1 - 0.5) * 0.20 + (n2 - 0.5) * 0.10;
-      const envelope = 1 - smooth(Math.max(0, Math.min(1, (radius - 0.30 - edgeNoise) / 0.70)));
-      const wispyDensity = Math.max(0, (noise - 0.30) / 0.70);
-      const density = Math.pow(wispyDensity, 1.35) * envelope;
-      const alpha = Math.min(0.23, density * 0.23);
+      const edgeNoise = (n1 - 0.5) * 0.16 + (n2 - 0.5) * 0.10 + (n3 - 0.5) * 0.045;
+      const edge = 0.76 + edgeNoise;
+      const envelope = smooth(Math.max(0, Math.min(1, (1.08 - radius) / 0.34)))
+        * (1 - smooth(Math.max(0, Math.min(1, (radius - edge) / 0.28))));
+      const wispyDensity = Math.max(0, (noise - 0.37) / 0.63);
+      const density = Math.pow(wispyDensity, 1.55) * envelope;
+      const alpha = Math.min(0.16, density * 0.16);
       const colorShift = (n2 - 0.5) * 18 + (n3 - 0.5) * 10;
       const index = (y * width + x) * 4;
       data[index] = Math.max(0, Math.min(255, baseR + colorShift * 0.55));
@@ -565,8 +618,8 @@ function createNebulaTexture(colorHex, variant = 0) {
     const rx = 65 + rand(variant * 59 + i * 13.7) * 155;
     const ry = 18 + rand(variant * 71 + i * 15.9) * 52;
     const filament = ctx.createRadialGradient(x, y, 2, x, y, rx);
-    filament.addColorStop(0, `rgba(${baseR},${baseG},${baseB},0.045)`);
-    filament.addColorStop(0.55, `rgba(${baseR},${baseG},${baseB},0.018)`);
+    filament.addColorStop(0, `rgba(${baseR},${baseG},${baseB},0.026)`);
+    filament.addColorStop(0.55, `rgba(${baseR},${baseG},${baseB},0.010)`);
     filament.addColorStop(1, `rgba(${baseR},${baseG},${baseB},0)`);
     ctx.fillStyle = filament;
     ctx.save();
@@ -610,7 +663,7 @@ function createMemoryNebulae(planets) {
       const texture = createNebulaTexture(`#${color.getHexString()}`, index + layer);
       const material = new THREE.SpriteMaterial({
         map: texture, color: 0xffffff, transparent: true,
-        opacity: layer === 0 ? 0.62 : 0.38,
+        opacity: layer === 0 ? 0.48 : 0.27,
         blending: THREE.NormalBlending, depthWrite: false, depthTest: false,
       });
       const sprite = new THREE.Sprite(material);
@@ -620,7 +673,7 @@ function createMemoryNebulae(planets) {
       const stretch = layer ? 1.55 : 1.9;
       sprite.scale.set(baseScale * stretch, baseScale * (layer ? 0.72 : 0.88), 1);
       sprite.renderOrder = -2;
-      result.push({ sprite, texture, material, phase: rand(index + layer * 11 + 17) * Math.PI * 2, baseOpacity: layer === 0 ? 0.62 : 0.38 });
+      result.push({ sprite, texture, material, phase: rand(index + layer * 11 + 17) * Math.PI * 2, baseOpacity: layer === 0 ? 0.48 : 0.27 });
     }
     index += 1;
   });
@@ -752,11 +805,11 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(45, (el.clientWidth || window.innerWidth) / Math.max(el.clientHeight || window.innerHeight, 1), 0.1, 2200);
 
-    const sunLight = new THREE.PointLight(0xfff1d4, 420, 340, 1.2);
+    const sunLight = new THREE.PointLight(0xffe6c4, 115, 300, 1.65);
     scene.add(sunLight);
-    scene.add(new THREE.AmbientLight(0x829acb, 1.35));
-    scene.add(new THREE.HemisphereLight(0xa9c8ff, 0x26304f, 1.05));
-    const fillLight = new THREE.DirectionalLight(0x9bcaff, 1.65); fillLight.position.set(-70, 85, 55); scene.add(fillLight);
+    scene.add(new THREE.AmbientLight(0x829acb, 0.62));
+    scene.add(new THREE.HemisphereLight(0xa9c8ff, 0x26304f, 0.48));
+    const fillLight = new THREE.DirectionalLight(0x9bcaff, 0.82); fillLight.position.set(-70, 85, 55); scene.add(fillLight);
 
     const starSprite = makeStarSpriteTexture();
     const starCount = qualityConfig.stars;
@@ -841,8 +894,8 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
 
       const fallback = fallbackTexture(p.archetype, p.seed);
       const mat = p.archetype.emissive
-        ? new THREE.MeshStandardMaterial({ map: fallback, bumpMap: fallback.userData.bumpMap, bumpScale: 0.035, roughness: 0.82, metalness: 0.015, emissive: new THREE.Color(p.archetype.color), emissiveMap: fallback, emissiveIntensity: 0.42 })
-        : new THREE.MeshStandardMaterial({ map: fallback, bumpMap: fallback.userData.bumpMap, bumpScale: 0.045, roughness: 0.82, metalness: 0.01, emissive: new THREE.Color(p.archetype.color), emissiveMap: fallback, emissiveIntensity: 0.48 });
+        ? new THREE.MeshStandardMaterial({ map: fallback, bumpMap: fallback.userData.bumpMap, bumpScale: 0.035, roughness: 0.88, metalness: 0.005, emissive: new THREE.Color(p.archetype.color), emissiveMap: fallback, emissiveIntensity: 0.10 })
+        : new THREE.MeshStandardMaterial({ map: fallback, bumpMap: fallback.userData.bumpMap, bumpScale: 0.045, roughness: p.archetype.id === 'jupiter' || p.archetype.id === 'neptune' ? 0.72 : 0.9, metalness: 0.005, emissive: new THREE.Color(p.archetype.color), emissiveMap: fallback, emissiveIntensity: 0.08 });
 
       const mesh = new THREE.Mesh(new THREE.SphereGeometry(p.size, qualityConfig.segments, Math.max(16, Math.floor(qualityConfig.segments * 0.75))), mat);
       mesh.rotation.z = p.tilt;

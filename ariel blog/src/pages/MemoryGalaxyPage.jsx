@@ -1,17 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  ArrowLeft, ArrowUpRight, BookOpen, Orbit, X, ZoomIn, ZoomOut, LocateFixed,
-} from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, BookOpen, Orbit, X, ZoomIn, ZoomOut } from 'lucide-react';
 import * as THREE from 'three';
 import { entryKey, fetchPublicEntries } from '../lib/data';
-import {
-  generateMemoryPositions,
-  createInitialSelfStarPosition,
-} from '../lib/universeLayout';
+import { createInitialSelfStarPosition, generateMemoryPositions } from '../lib/universeLayout';
 
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
-
 const hash = (s = '') => {
   let h = 2166136261;
   const str = String(s ?? '');
@@ -21,11 +15,20 @@ const hash = (s = '') => {
   }
   return h >>> 0;
 };
-
 const rand = (n) => {
   const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
   return x - Math.floor(x);
 };
+
+const ARCHETYPES = [
+  { id: 'sun', name: '恒星', color: '#f6be62', rim: '#ffad42', ring: false, emissive: true, mapUrl: '/textures/sun.jpg' },
+  { id: 'earth', name: '类地星', color: '#4c94d6', rim: '#78c8ff', ring: false, clouds: true, mapUrl: '/textures/earth.jpg', bumpUrl: '/textures/earth_bump.jpg', cloudUrl: '/textures/earth_clouds.png' },
+  { id: 'moon', name: '岩质月', color: '#b4bcc6', rim: '#dce4ee', ring: false, mapUrl: '/textures/moon.jpg', bumpUrl: '/textures/moon_bump.jpg' },
+  { id: 'mars', name: '赤铁星', color: '#cf714e', rim: '#f2936d', ring: false, mapUrl: '/textures/mars.jpg', bumpUrl: '/textures/mars_bump.jpg' },
+  { id: 'jupiter', name: '气态巨星', color: '#d4a678', rim: '#f0d6b4', ring: false, mapUrl: '/textures/jupiter.jpg' },
+  { id: 'saturn', name: '环系星', color: '#dcc394', rim: '#f7e8c8', ring: true, mapUrl: '/textures/saturn.jpg', ringUrl: '/textures/saturn_ring.png' },
+  { id: 'neptune', name: '冰巨星', color: '#4f89dc', rim: '#84c9ff', ring: false, mapUrl: '/textures/neptune.jpg' },
+];
 
 const PALETTES = [
   { key: 'bright', label: '明亮', color: '#e5b869', words: ['开心', '快乐', '高兴', '幸福', '惊喜', '兴奋', '喜欢', '爱', 'bright', 'joy', 'happy'] },
@@ -49,66 +52,50 @@ const OBJECTS = [
   { words: ['太阳', '阳光', '日出', '日落'], icon: '☀️', name: '阳光' },
 ];
 
-const getText = (e) =>
-  `${e?.title || ''} ${e?.tag || ''} ${e?.excerpt || ''} ${e?.body || ''}`;
+const getText = (e) => `${e?.title || ''} ${e?.tag || ''} ${e?.excerpt || ''} ${e?.body || ''}`;
 
 function moodOf(e) {
   const t = getText(e).toLowerCase();
   const scores = PALETTES.map((p) => ({
     palette: p,
-    score: p.words.reduce(
-      (acc, w) => acc + (t.includes(w.toLowerCase()) ? 1 : 0),
-      0,
-    ),
+    score: p.words.reduce((acc, w) => acc + (t.includes(w.toLowerCase()) ? 1 : 0), 0),
   }));
   scores.sort((a, b) => b.score - a.score);
   return scores[0]?.score > 0 ? scores[0].palette : PALETTES[1];
-}
-
-function objectsOf(e) {
-  const t = getText(e).toLowerCase();
-  const found = OBJECTS.filter((o) =>
-    o.words.some((w) => t.includes(w.toLowerCase())),
-  );
-  return found.length
-    ? found.slice(0, 6)
-    : [{ icon: '✦', name: '未命名的风景' }];
 }
 
 function archetypeOf(e, mood, seed) {
   const t = getText(e).toLowerCase();
   const objects = objectsOf(e);
   const has = (...words) => words.some((w) => t.includes(w));
-
   let base;
-  if (has('海', '海边', '海洋', '湖', '河', '雨', '雪')) {
-    base = ['#276b91', '#79c9d8'];
-  } else if (has('森林', '树', '花', '草地', '植物')) {
-    base = ['#315f50', '#9acb8c'];
-  } else if (has('山', '岩石', '沙漠', '旅行')) {
-    base = ['#80634e', '#d2a77b'];
-  } else if (has('城市', '建筑', '街道', '房间')) {
-    base = ['#555d79', '#b5a8d8'];
-  } else if (has('音乐', '歌', '梦', '星空')) {
-    base = ['#433b83', '#a79be9'];
-  } else {
-    base = ['#385b82', '#91b5d7'];
-  }
-
+  if (has('海', '海边', '海洋', '湖', '河', '雨', '雪')) base = ['#276b91', '#79c9d8'];
+  else if (has('森林', '树', '花', '草地', '植物')) base = ['#315f50', '#9acb8c'];
+  else if (has('山', '岩石', '沙漠', '旅行')) base = ['#80634e', '#d2a77b'];
+  else if (has('城市', '建筑', '街道', '房间')) base = ['#555d79', '#b5a8d8'];
+  else if (has('音乐', '歌', '梦', '星空')) base = ['#433b83', '#a79be9'];
+  else base = ['#385b82', '#91b5d7'];
   const hue = rand(seed + 71) * 0.16 - 0.08;
   const a = new THREE.Color(base[0]);
   const b = new THREE.Color(base[1]);
   a.offsetHSL(hue, (rand(seed + 73) - 0.5) * 0.12, (rand(seed + 79) - 0.5) * 0.08);
   b.offsetHSL(hue, (rand(seed + 83) - 0.5) * 0.16, (rand(seed + 89) - 0.5) * 0.1);
-
+  const color = `#${a.getHexString()}`;
+  const rim = `#${b.getHexString()}`;
   return {
     id: `memory-${objects[0]?.name || 'world'}`,
     name: objects.slice(0, 2).map((o) => o.name).join(' · ') || '记忆星球',
-    color: `#${a.getHexString()}`,
-    rim: `#${b.getHexString()}`,
+    color, rim, ring: rand(seed + 97) > 0.78,
     clouds: has('海', '天空', '云', '雨', '雾', '梦'),
     emissive: mood.key === 'bright',
+    mapUrl: null, bumpUrl: null, cloudUrl: null,
   };
+}
+
+function objectsOf(e) {
+  const t = getText(e).toLowerCase();
+  const found = OBJECTS.filter((o) => o.words.some((w) => t.includes(w.toLowerCase())));
+  return found.length ? found.slice(0, 6) : [{ icon: '✦', name: '未命名的风景' }];
 }
 
 function dateOf(e) {
@@ -119,200 +106,207 @@ function dateOf(e) {
 
 function seedPlanets(entries, positions) {
   return entries.map((e, i) => {
-    const key = String(e?.id ?? e?.slug ?? e?.title ?? i);
-    const h = hash(key);
+    const h = hash(e?.id ?? e?.slug ?? e?.title ?? i);
     const mood = moodOf(e);
     const archetype = archetypeOf(e, mood, h);
-    const position = positions.get(key) || {
-      x: rand(h + 1) * 100 - 50,
-      y: rand(h + 2) * 60 - 30,
-      z: rand(h + 3) * 100 - 50,
-      groupKey: null,
-    };
-
+    const key = String(e?.id ?? e?.slug ?? e?.title ?? i);
+    const position = positions.get(key) || { x: (rand(h + 17) - 0.5) * 80, y: (rand(h + 19) - 0.5) * 45, z: (rand(h + 23) - 0.5) * 80 };
+    const size = (archetype.id === 'sun' ? 2.4 : archetype.id === 'jupiter' ? 2.05 : 1.55) + rand(h + 23) * 0.55;
     return {
-      ...e,
-      key,
-      mood,
-      archetype,
-      objects: objectsOf(e),
-      position,
-      size: 1.15 + rand(h + 23) * 0.7,
-      spinSpeed: 0.12 + rand(h + 43) * 0.16,
-      tilt: (rand(h + 59) - 0.5) * 0.45,
-      seed: h,
+      ...e, key, mood, archetype, objects: objectsOf(e),
+      position: { x: position.x, y: position.y, z: position.z },
+      size, spinSpeed: 0.22 + rand(h + 43) * 0.35,
+      tilt: (rand(h + 59) - 0.5) * 0.45, seed: h,
     };
   });
 }
 
-/**
- * 根据真实星体坐标计算整个宇宙的观察中心与镜头距离。
- * 自我星体只是其中一个独立星体，不会成为宇宙中心。
- */
-function calculateUniverseFraming(planets, selfPosition, aspect = 1.6) {
-  const points = [
-    new THREE.Vector3(selfPosition.x, selfPosition.y, selfPosition.z),
-    ...planets.map((planet) => new THREE.Vector3(
-      planet.position.x,
-      planet.position.y,
-      planet.position.z,
-    )),
-  ];
-
-  const min = new THREE.Vector3(Infinity, Infinity, Infinity);
-  const max = new THREE.Vector3(-Infinity, -Infinity, -Infinity);
-
-  points.forEach((point) => {
-    min.min(point);
-    max.max(point);
-  });
-
-  const center = min.clone().add(max).multiplyScalar(0.5);
-  let maxDistance = 0;
-
-  points.forEach((point) => {
-    maxDistance = Math.max(maxDistance, point.distanceTo(center));
-  });
-
-  // 横屏和竖屏都尽量让所有星体进入视野。
-  const verticalFov = THREE.MathUtils.degToRad(48);
-  const horizontalFov = 2 * Math.atan(
-    Math.tan(verticalFov / 2) * Math.max(aspect, 0.45),
-  );
-  const limitingFov = Math.min(verticalFov, horizontalFov);
-
-  const radius = clamp(
-    (maxDistance + 9) / Math.sin(limitingFov / 2) * 1.12,
-    105,
-    760,
-  );
-
-  return { center, radius };
-}
-
+// 圆形柔光粒子贴图（彻底消灭 PointsMaterial 方块马赛克）
 function makeStarSpriteTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 64;
-  canvas.height = 64;
-  const ctx = canvas.getContext('2d');
-  const gradient = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
-  gradient.addColorStop(0, 'rgba(255,255,255,1)');
-  gradient.addColorStop(0.28, 'rgba(255,255,255,.72)');
-  gradient.addColorStop(0.7, 'rgba(255,255,255,.14)');
-  gradient.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = gradient;
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.28, 'rgba(255,255,255,0.72)');
+  g.addColorStop(0.7, 'rgba(255,255,255,0.14)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
   ctx.fillRect(0, 0, 64, 64);
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
-function makePlanetTexture(arch, seed) {
+// 有机地表程序化纹理：多尺度噪声 + 内容主题色，避免规则横带和油彩涂抹感
+function makeNoiseGrid(cols, rows, seed) {
+  const values = new Float32Array((cols + 1) * (rows + 1));
+  for (let y = 0; y <= rows; y += 1) {
+    for (let x = 0; x <= cols; x += 1) {
+      values[y * (cols + 1) + x] = rand(x * 127.1 + y * 311.7 + seed);
+    }
+  }
+  return { cols, rows, values };
+}
+
+function sampleNoise(grid, u, v) {
+  const x = clamp(u, 0, 0.999999) * grid.cols;
+  const y = clamp(v, 0, 0.999999) * grid.rows;
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx0 = x - ix;
+  const fy0 = y - iy;
+  const fade = (n) => n * n * (3 - 2 * n);
+  const fx = fade(fx0);
+  const fy = fade(fy0);
+  const stride = grid.cols + 1;
+  const a = grid.values[iy * stride + ix];
+  const b = grid.values[iy * stride + ix + 1];
+  const c = grid.values[(iy + 1) * stride + ix];
+  const d = grid.values[(iy + 1) * stride + ix + 1];
+  return THREE.MathUtils.lerp(
+    THREE.MathUtils.lerp(a, b, fx),
+    THREE.MathUtils.lerp(c, d, fx),
+    fy,
+  );
+}
+function fallbackTexture(arch, seed) {
   const width = 512;
   const height = 256;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   const image = ctx.createImageData(width, height);
-
+  const bumpImage = ctx.createImageData(width, height);
   const base = new THREE.Color(arch.color);
   const highlight = new THREE.Color(arch.rim);
   const deep = base.clone().multiplyScalar(0.42);
+  const baseSrgb = base.clone().convertLinearToSRGB();
+  const highSrgb = highlight.clone().convertLinearToSRGB();
+  const deepSrgb = deep.clone().convertLinearToSRGB();
+
+  // 先计算低频地形，再叠加细节；避免每颗星球都出现相同的横向条纹
+  const phaseX = rand(seed + 301) * 20;
+  const phaseY = rand(seed + 307) * 20;
+  const terrainScale = 5.2 + rand(seed + 313) * 3.4;
+  const detailScale = 17 + rand(seed + 317) * 8;
+  const landThreshold = 0.47 + rand(seed + 331) * 0.08;
+  const isWaterWorld = /海|水域|湖|河/.test(arch.name || '');
+  const isForestWorld = /树木|草地|花朵/.test(arch.name || '');
+  const isRockWorld = /山峦|岩石/.test(arch.name || '');
+  const warpGridX = makeNoiseGrid(48, 24, seed + 11);
+  const warpGridY = makeNoiseGrid(48, 24, seed + 29);
+  const terrainGrid = makeNoiseGrid(96, 48, seed + 47);
+  const detailGrid = makeNoiseGrid(192, 96, seed + 71);
+  const microGrid = makeNoiseGrid(256, 128, seed + 97);
 
   for (let y = 0; y < height; y += 1) {
+    const v = y / height;
     for (let x = 0; x < width; x += 1) {
       const u = x / width;
-      const v = y / height;
-      const n1 = Math.sin(u * 23 + Math.sin(v * 11 + seed) * 2);
-      const n2 = Math.sin(v * 29 + Math.cos(u * 17 + seed) * 1.7);
-      const n3 = Math.sin((u + v) * 47 + seed * 0.003);
-      const noise = n1 * 0.22 + n2 * 0.2 + n3 * 0.08;
-      const land = clamp(0.5 + noise, 0, 1);
+      const warpX = sampleNoise(warpGridX, u, v) - 0.5;
+      const warpY = sampleNoise(warpGridY, u, v) - 0.5;
+      const nx = u * (terrainScale / 5.2) + warpX * 0.12 + phaseX * 0.002;
+      const ny = v * (terrainScale / 5.2) + warpY * 0.1 + phaseY * 0.002;
+      const broad = sampleNoise(terrainGrid, nx, ny);
+      const detail = sampleNoise(detailGrid, u + warpX * 0.08, v + warpY * 0.08);
+      const micro = sampleNoise(microGrid, u, v);
+      const heightValue = broad * 0.72 + detail * 0.22 + micro * 0.06;
+      const ridge = Math.max(0, 1 - Math.abs(heightValue - landThreshold) * 15);
+      const continent = THREE.MathUtils.smoothstep(heightValue, landThreshold - 0.055, landThreshold + 0.075);
 
-      const color = deep.clone().lerp(
-        land > 0.48 ? base : highlight,
-        land > 0.48 ? 0.72 : 0.18,
-      );
+      let low = deepSrgb;
+      let high = baseSrgb;
+      if (isWaterWorld) {
+        low = new THREE.Color('#092b49').convertLinearToSRGB();
+        high = new THREE.Color('#3c9bb0').convertLinearToSRGB();
+      } else if (isForestWorld) {
+        low = new THREE.Color('#173c35').convertLinearToSRGB();
+        high = new THREE.Color('#82a96b').convertLinearToSRGB();
+      } else if (isRockWorld) {
+        low = new THREE.Color('#493d38').convertLinearToSRGB();
+        high = new THREE.Color('#c49a73').convertLinearToSRGB();
+      }
 
-      const shade = 0.76 + land * 0.25;
-      const index = (y * width + x) * 4;
-      image.data[index] = Math.round(color.r * shade * 255);
-      image.data[index + 1] = Math.round(color.g * shade * 255);
-      image.data[index + 2] = Math.round(color.b * shade * 255);
-      image.data[index + 3] = 255;
+      const blend = isWaterWorld ? continent * 0.34 : continent;
+      const tint = new THREE.Color().copy(low).lerp(high, THREE.MathUtils.clamp(blend * 0.82 + detail * 0.18, 0, 1));
+      const shade = 0.78 + broad * 0.34 + detail * 0.12 + ridge * 0.08;
+      const grain = (micro - 0.5) * 0.045;
+      const idx = (y * width + x) * 4;
+      image.data[idx] = Math.round(THREE.MathUtils.clamp(tint.r * shade + grain, 0, 1) * 255);
+      image.data[idx + 1] = Math.round(THREE.MathUtils.clamp(tint.g * shade + grain, 0, 1) * 255);
+      image.data[idx + 2] = Math.round(THREE.MathUtils.clamp(tint.b * shade + grain, 0, 1) * 255);
+      image.data[idx + 3] = 255;
+      const bump = Math.round(THREE.MathUtils.clamp((heightValue - 0.28) * 1.8, 0, 1) * 255);
+      bumpImage.data[idx] = bump;
+      bumpImage.data[idx + 1] = bump;
+      bumpImage.data[idx + 2] = bump;
+      bumpImage.data[idx + 3] = 255;
     }
   }
-
   ctx.putImageData(image, 0, 0);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.anisotropy = 4;
-  texture.generateMipmaps = true;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.magFilter = THREE.LinearFilter;
-  return texture;
+
+  // 少量细小云雾/地表纹理，不使用大块笔刷状色斑
+  const haze = ctx.createLinearGradient(0, 0, width, height);
+  haze.addColorStop(0, 'rgba(255,255,255,0.025)');
+  haze.addColorStop(0.5, 'rgba(255,255,255,0)');
+  haze.addColorStop(1, 'rgba(8,18,34,0.07)');
+  ctx.fillStyle = haze;
+  ctx.fillRect(0, 0, width, height);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = 8;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = width;
+  bumpCanvas.height = height;
+  const bumpContext = bumpCanvas.getContext('2d');
+  bumpContext.putImageData(bumpImage, 0, 0);
+  const bumpTexture = new THREE.CanvasTexture(bumpCanvas);
+  bumpTexture.wrapS = THREE.RepeatWrapping;
+  bumpTexture.wrapT = THREE.ClampToEdgeWrapping;
+  bumpTexture.anisotropy = 8;
+  bumpTexture.minFilter = THREE.LinearMipmapLinearFilter;
+  bumpTexture.magFilter = THREE.LinearFilter;
+  tex.userData.bumpMap = bumpTexture;
+  return tex;
+}
+function loadTextureSafe(loader, url, fallback) {
+  if (!url || typeof window === 'undefined') return Promise.resolve(fallback);
+  return new Promise((resolve) => {
+    loader.load(
+      url,
+      (tex) => {
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 8;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        resolve(tex);
+      },
+      undefined,
+      () => resolve(fallback),
+    );
+  });
 }
 
-function makeSelfStarTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
-
-  const base = ctx.createLinearGradient(0, 0, 1024, 512);
-  base.addColorStop(0, '#101d56');
-  base.addColorStop(0.35, '#263b91');
-  base.addColorStop(0.7, '#26336f');
-  base.addColorStop(1, '#101a45');
-  ctx.fillStyle = base;
-  ctx.fillRect(0, 0, 1024, 512);
-
-  // 不规则的蓝紫色表面光带。
-  for (let i = 0; i < 38; i += 1) {
-    const y = rand(i * 13.7 + 2) * 512;
-    const x = rand(i * 19.3 + 7) * 1024;
-    const length = 90 + rand(i * 7.9 + 3) * 360;
-    const height = 12 + rand(i * 3.7 + 8) * 54;
-    const gradient = ctx.createLinearGradient(x, y, x + length, y + height);
-    gradient.addColorStop(0, 'rgba(70,112,255,0)');
-    gradient.addColorStop(0.5, `rgba(93,145,255,${0.08 + rand(i + 91) * 0.2})`);
-    gradient.addColorStop(1, 'rgba(126,111,255,0)');
-    ctx.fillStyle = gradient;
-    ctx.beginPath();
-    ctx.ellipse(x, y, length, height, rand(i + 23) * 1.5, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // 青色和淡紫色的细微星体纹理。
-  for (let i = 0; i < 160; i += 1) {
-    const x = rand(i * 4.17 + 17) * 1024;
-    const y = rand(i * 5.31 + 29) * 512;
-    const r = 1 + rand(i * 2.11 + 31) * 3.5;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fillStyle = i % 3 === 0
-      ? 'rgba(155,220,255,.24)'
-      : 'rgba(190,175,255,.18)';
-    ctx.fill();
-  }
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.anisotropy = 4;
-  return texture;
-}
-
+// 干净的外缘菲涅尔光晕（FrontSide 叠加，不套黑/灰壳）
 function createRimGlowMaterial(hexColor) {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
     side: THREE.FrontSide,
-    uniforms: { uColor: { value: new THREE.Color(hexColor) } },
+    uniforms: {
+      uColor: { value: new THREE.Color(hexColor) },
+    },
     vertexShader: `
       varying vec3 vNormal;
       varying vec3 vViewDir;
@@ -336,213 +330,93 @@ function createRimGlowMaterial(hexColor) {
   });
 }
 
-/**
- * 自我星体：
- * 蓝紫色实体核心、非规则极光光冠、漂浮晶体与柔和外晕。
- * 它是独立的象征性星体，不作为宇宙引力中心。
- */
-function createSelfStar() {
-  const group = new THREE.Group();
-  const radius = 2.8;
-  const texture = makeSelfStarTexture();
 
-  const coreMaterial = new THREE.MeshStandardMaterial({
-    map: texture,
-    color: '#b9caff',
-    emissive: '#263b80',
-    emissiveMap: texture,
-    emissiveIntensity: 0.38,
-    roughness: 0.68,
-    metalness: 0.12,
-  });
-
-  const core = new THREE.Mesh(
-    new THREE.SphereGeometry(radius, 72, 56),
-    coreMaterial,
-  );
-  group.add(core);
-
-  const rim = new THREE.Mesh(
-    new THREE.SphereGeometry(radius * 1.035, 56, 40),
-    createRimGlowMaterial('#91aaff'),
-  );
-  group.add(rim);
-
-  const innerGlow = new THREE.Mesh(
-    new THREE.SphereGeometry(radius * 1.17, 48, 36),
-    new THREE.MeshBasicMaterial({
-      color: '#536fe8',
-      transparent: true,
-      opacity: 0.085,
-      side: THREE.BackSide,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    }),
-  );
-  group.add(innerGlow);
-
-  // 多条不同高度、不同弧度的极光流，不组成封闭的固定轨道。
-  const auroraColors = [
-    '#83a8ff',
-    '#6ed8ee',
-    '#b6a5ff',
-    '#d4c4ff',
-    '#7bd5f0',
-    '#e4bfe9',
+function makeSelfStarTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024; canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  const bg = ctx.createLinearGradient(0, 0, 1024, 512);
+  bg.addColorStop(0, '#07134f'); bg.addColorStop(.35, '#202078');
+  bg.addColorStop(.68, '#075b83'); bg.addColorStop(1, '#24105b');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, 1024, 512);
+  const bands = [
+    ['rgba(60,190,255,.62)', 120, 90, 1.7], ['rgba(153,104,255,.52)', 340, 150, -1.1],
+    ['rgba(105,244,231,.42)', 570, 80, 2.4], ['rgba(255,164,218,.28)', 810, 160, -1.8],
   ];
-
-  const ribbons = [];
-
-  const ribbonSettings = [
-    { phase: 0.1, height: 1.05, spread: 1.15, length: 1.8 },
-    { phase: 1.2, height: -0.35, spread: 0.85, length: 1.55 },
-    { phase: 2.25, height: 0.65, spread: 1.35, length: 1.7 },
-    { phase: 3.15, height: -0.85, spread: 1.05, length: 1.5 },
-    { phase: 4.35, height: 0.25, spread: 1.2, length: 1.85 },
-    { phase: 5.25, height: -0.1, spread: 0.9, length: 1.65 },
-  ];
-
-  ribbonSettings.forEach((setting, index) => {
-    const points = [];
-
-    for (let j = 0; j <= 48; j += 1) {
-      const t = j / 48;
-      const angle =
-        setting.phase +
-        (t - 0.5) * setting.length +
-        Math.sin(t * Math.PI * 2 + index) * 0.12;
-
-      const spread =
-        setting.spread +
-        Math.sin(t * Math.PI) * (0.55 + rand(index + 2) * 0.3);
-
-      const radial =
-        radius * (1.13 + spread * 0.22 + Math.sin(t * Math.PI * 2) * 0.08);
-
-      const y =
-        setting.height +
-        (t - 0.5) * radius * (1.7 + rand(index + 4) * 0.65) +
-        Math.sin(t * Math.PI * 2 + setting.phase) * 0.42;
-
-      points.push(new THREE.Vector3(
-        Math.cos(angle) * radial,
-        y,
-        Math.sin(angle) * radial,
-      ));
+  bands.forEach(([color, x, y, phase], i) => {
+    ctx.beginPath(); ctx.strokeStyle = color; ctx.lineWidth = 24 - i * 3;
+    ctx.shadowColor = color; ctx.shadowBlur = 30;
+    for (let px = -80; px <= 1100; px += 8) {
+      const py = y + Math.sin(px * .009 + phase) * (38 + i * 8) + Math.sin(px * .021 + phase * 2) * 14;
+      if (px === -80) ctx.moveTo(px, py); else ctx.lineTo(px, py);
     }
-
-    const curve = new THREE.CatmullRomCurve3(points);
-    const geometry = new THREE.TubeGeometry(
-      curve,
-      64,
-      index % 2 === 0 ? 0.052 : 0.034,
-      7,
-      false,
-    );
-
-    const material = new THREE.MeshBasicMaterial({
-      color: auroraColors[index],
-      transparent: true,
-      opacity: 0.62 + rand(index + 11) * 0.12,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-
-    const ribbon = new THREE.Mesh(geometry, material);
-    group.add(ribbon);
-    ribbons.push(ribbon);
+    ctx.stroke();
   });
-
-  // 漂浮晶体：围绕星体松散分布，不形成规则环。
-  const crystals = [];
-  const crystalColors = [
-    '#b8dfff',
-    '#a8b5ff',
-    '#d7c4ff',
-    '#8de8f4',
-    '#e8c9f2',
-  ];
-
-  for (let i = 0; i < 5; i += 1) {
-    const crystalGroup = new THREE.Group();
-
-    const geometry = new THREE.OctahedronGeometry(
-      0.16 + rand(i * 7 + 3) * 0.13,
-      0,
-    );
-
-    const material = new THREE.MeshStandardMaterial({
-      color: crystalColors[i],
-      emissive: crystalColors[i],
-      emissiveIntensity: 0.7,
-      metalness: 0.35,
-      roughness: 0.24,
-      transparent: true,
-      opacity: 0.82,
-    });
-
-    const crystal = new THREE.Mesh(geometry, material);
-    crystalGroup.add(crystal);
-
-    const angle = i * 2.31 + 0.4;
-    const distance = radius * (1.45 + rand(i + 19) * 0.65);
-
-    crystalGroup.position.set(
-      Math.cos(angle) * distance,
-      (rand(i + 29) - 0.5) * radius * 2.7,
-      Math.sin(angle) * distance,
-    );
-
-    crystalGroup.rotation.set(
-      rand(i + 31) * Math.PI,
-      rand(i + 37) * Math.PI,
-      rand(i + 41) * Math.PI,
-    );
-
-    group.add(crystalGroup);
-    crystals.push({
-      group: crystalGroup,
-      phase: i * 1.37,
-      speed: 0.35 + rand(i + 47) * 0.35,
-      baseY: crystalGroup.position.y,
-    });
+  ctx.shadowBlur = 0;
+  for (let i = 0; i < 180; i += 1) {
+    const x = rand(i * 17 + 4) * 1024, y = rand(i * 19 + 9) * 512;
+    ctx.fillStyle = `rgba(210,240,255,${.08 + rand(i * 23) * .28})`;
+    ctx.beginPath(); ctx.arc(x, y, .5 + rand(i * 29) * 1.6, 0, Math.PI * 2); ctx.fill();
   }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+  return texture;
+}
 
-  const halo = new THREE.Mesh(
-    new THREE.SphereGeometry(radius * 1.75, 40, 28),
-    new THREE.MeshBasicMaterial({
-      color: '#647fe8',
-      transparent: true,
-      opacity: 0.052,
-      side: THREE.BackSide,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    }),
+function createSelfStar(segments = 56) {
+  const group = new THREE.Group();
+  const texture = makeSelfStarTexture();
+  const core = new THREE.Mesh(
+    new THREE.SphereGeometry(5.2, segments, Math.max(24, Math.floor(segments * .7))),
+    new THREE.MeshStandardMaterial({ map: texture, emissiveMap: texture, emissive: new THREE.Color('#627cff'), emissiveIntensity: .62, roughness: .58, metalness: .12 }),
   );
+  core.rotation.z = -.22;
+  group.add(core);
+  const rim = new THREE.Mesh(new THREE.SphereGeometry(5.34, segments, 40), createRimGlowMaterial('#6edcff'));
+  group.add(rim);
+  const halo = new THREE.Mesh(new THREE.SphereGeometry(7.1, 48, 32), new THREE.MeshBasicMaterial({ color: '#355dff', transparent: true, opacity: .075, side: THREE.BackSide, depthWrite: false }));
   group.add(halo);
+  const ribbons = [];
+  const ribbonColors = ['#75eaff', '#9a7cff', '#c0f5ff', '#e6a6ff', '#4db8ff', '#b6fff0'];
+  ribbonColors.forEach((color, i) => {
+    const points = [];
+    const phase = i * 1.07 + .35;
+    const tilt = (i - 2.5) * .29;
+    for (let j = 0; j <= 100; j += 1) {
+      const t = j / 100 * Math.PI * 2;
+      const radius = 6.5 + Math.sin(t * (1.4 + i * .08) + phase) * (.65 + (i % 3) * .25);
+      const x = Math.cos(t + phase) * radius * (1.05 + (i % 2) * .12);
+      const y = Math.sin(t * (1.1 + i * .04) + phase) * (4.8 + (i % 3) * .7);
+      const z = Math.sin(t + phase * .7) * (3.5 + (i % 2) * 1.4);
+      points.push(new THREE.Vector3(x, y, z));
+    }
+    const curve = new THREE.CatmullRomCurve3(points);
+    const line = new THREE.Mesh(new THREE.TubeGeometry(curve, 120, i % 2 ? .055 : .085, 5, false), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .72, blending: THREE.AdditiveBlending, depthWrite: false }));
+    line.rotation.set(tilt, phase * .24, phase * .13);
+    group.add(line); ribbons.push(line);
+  });
+  const crystals = [];
+  ['#8cecff', '#b99aff', '#f1b9e8', '#8dfff0', '#d8eaff'].forEach((color, i) => {
+    const mesh = new THREE.Mesh(new THREE.OctahedronGeometry(.32 + (i % 3) * .1, 0), new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: .65, metalness: .2, roughness: .3 }));
+    const a = i * 2.37 + .4;
+    mesh.position.set(Math.cos(a) * (7.2 + (i % 2)), Math.sin(a * 1.3) * 6.3, Math.sin(a) * 5.4);
+    mesh.userData.floatPhase = a;
+    mesh.userData.baseY = mesh.position.y;
+    group.add(mesh); crystals.push(mesh);
+  });
+  return { group, core, ribbons, halo, crystals, texture };
+}
 
-  const outerHalo = new THREE.Mesh(
-    new THREE.SphereGeometry(radius * 2.15, 32, 24),
-    new THREE.MeshBasicMaterial({
-      color: '#668bdc',
-      transparent: true,
-      opacity: 0.018,
-      side: THREE.BackSide,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    }),
-  );
-  group.add(outerHalo);
-
-  return {
-    group,
-    core,
-    ribbons,
-    crystals,
-    halo,
-    outerHalo,
-    texture,
-  };
+function calculateUniverseFraming(planets, selfPosition) {
+  const points = [new THREE.Vector3(selfPosition.x, selfPosition.y, selfPosition.z), ...planets.map((planet) => new THREE.Vector3(planet.position.x, planet.position.y, planet.position.z))];
+  const min = new THREE.Vector3(Infinity, Infinity, Infinity);
+  const max = new THREE.Vector3(-Infinity, -Infinity, -Infinity);
+  points.forEach((point) => { min.min(point); max.max(point); });
+  const center = min.clone().add(max).multiplyScalar(.5);
+  const maxDistance = Math.max(...points.map((point) => point.distanceTo(center)), 8);
+  const radius = clamp(maxDistance / Math.sin(THREE.MathUtils.degToRad(24)) * 1.18, 105, 760);
+  return { center, radius };
 }
 
 const CSS = `
@@ -563,9 +437,8 @@ const CSS = `
 .u-quality{position:absolute;z-index:4;right:24px;top:112px;display:flex;align-items:center;gap:6px;padding:7px 9px;border:1px solid #263547;border-radius:999px;background:#080e18d9;color:#9eb0c5;font-size:11px;backdrop-filter:blur(8px)}.u-quality select{max-width:112px;border:0;outline:0;background:transparent;color:#e6edf6;font-size:11px}.u-quality option{background:#101a29;color:#fff}
 .u-count{position:absolute;z-index:3;left:clamp(20px,4vw,54px);bottom:24px;color:#73869c;font:11px monospace;letter-spacing:.1em}
 .u-zoom{position:absolute;z-index:3;right:24px;bottom:24px;display:flex;gap:6px;align-items:center}
-.u-zoom button,.u-locate{width:38px;height:38px;display:grid;place-items:center;background:#080e18d9;border:1px solid #263547;color:#e2e9f2;cursor:pointer}
+.u-zoom button{width:38px;height:38px;display:grid;place-items:center;background:#080e18d9;border:1px solid #263547;color:#e2e9f2;cursor:pointer}
 .u-zoom span{font:10px monospace;color:#8d9fb3;min-width:52px;text-align:center}
-.u-locate{position:absolute;z-index:3;right:24px;bottom:76px;width:auto;padding:0 13px;display:flex;align-items:center;gap:7px;border-radius:999px;font-size:11px}
 .u-overlay{position:absolute;z-index:6;inset:0;pointer-events:none;display:flex;justify-content:flex-end}
 .u-panel{pointer-events:auto;width:min(520px,46vw);height:100%;overflow:auto;padding:52px clamp(28px,4vw,56px);display:flex;flex-direction:column;justify-content:center;background:linear-gradient(90deg,rgba(4,8,16,0) 0%,rgba(7,12,24,.72) 22%,rgba(8,14,28,.9) 100%);backdrop-filter:blur(10px);position:relative}
 .u-close{position:absolute;top:28px;right:28px;background:rgba(14,22,36,.72);border:1px solid rgba(140,170,210,.28);color:#e2e9f2;width:40px;height:40px;border-radius:50%;cursor:pointer;display:grid;place-items:center}
@@ -577,7 +450,6 @@ const CSS = `
 .u-object{padding:6px 12px;border:1px solid rgba(140,170,210,.25);border-radius:999px;background:rgba(14,22,38,.5);color:#d0dae6;font-size:12px}
 .u-read{display:inline-flex;width:fit-content;gap:10px;align-items:center;background:#eaf0f7;color:#08101b;padding:12px 22px;border-radius:999px;text-decoration:none;font-size:13px;font-weight:600}
 @media(max-width:860px){.u-panel{width:100%;height:56%;align-self:flex-end;justify-content:flex-start;background:linear-gradient(180deg,rgba(4,8,16,0),rgba(8,14,28,.92) 22%)}}
-@media(max-width:600px){.u-head{padding:18px 16px}.u-sub{max-width:230px;line-height:1.6}.u-switch button{padding:7px 9px;font-size:11px}.u-filters{left:14px;right:14px;bottom:62px}.u-count{left:16px;bottom:20px}.u-quality{right:14px;top:105px}.u-locate{right:14px;bottom:112px}.u-zoom{right:14px;bottom:18px}}
 `;
 
 export default function MemoryGalaxyPage({ onExitToHome }) {
@@ -587,10 +459,11 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
   const cameraStateRef = useRef({
     theta: 0.65,
     phi: 0.92,
-    radius: 105,
-    targetRadius: 105,
+    radius: 180,
+    targetRadius: 180,
     target: new THREE.Vector3(0, 0, 0),
     desiredTarget: new THREE.Vector3(0, 0, 0),
+    cursorAnchor: new THREE.Vector3(0, 0, 0),
     hoveredKey: null,
     selectedKey: null,
     moodFilter: 'all',
@@ -607,383 +480,261 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
   useEffect(() => {
     let alive = true;
     fetchPublicEntries()
-      .then((data) => {
-        if (alive) setEntries(Array.isArray(data) ? data : []);
-      })
+      .then((data) => { if (alive) setEntries(Array.isArray(data) ? data : []); })
       .catch(() => {});
     return () => { alive = false; };
   }, []);
 
-  const positions = useMemo(
-    () => generateMemoryPositions(entries),
-    [entries],
-  );
-
-  const planets = useMemo(
-    () => seedPlanets(entries, positions),
-    [entries, positions],
-  );
-
-  // 自我星体位置在组件生命周期内保持稳定。
-  const selfPosition = useMemo(
-    () => createInitialSelfStarPosition(),
-    [],
-  );
-
-  const selectedPlanet = selected
-    ? planets.find((p) => p.key === selected)
-    : null;
-
-  const universeFraming = useMemo(
-    () => calculateUniverseFraming(
-      planets,
-      selfPosition,
-      typeof window !== 'undefined'
-        ? window.innerWidth / Math.max(window.innerHeight, 1)
-        : 1.6,
-    ),
-    [planets, selfPosition],
-  );
+  const positions = useMemo(() => generateMemoryPositions(entries), [entries]);
+  const planets = useMemo(() => seedPlanets(entries, positions), [entries, positions]);
+  const selfPosition = useMemo(() => createInitialSelfStarPosition(), []);
+  const universeFraming = useMemo(() => calculateUniverseFraming(planets, selfPosition), [planets, selfPosition]);
+  const selectedPlanet = selected ? planets.find((p) => p.key === selected) : null;
 
   useEffect(() => {
     cameraStateRef.current.moodFilter = moodFilter;
   }, [moodFilter]);
 
-  // 关闭文章时回到整个宇宙，而不是固定回到坐标原点。
   useEffect(() => {
     const st = cameraStateRef.current;
-
     if (!selectedPlanet) {
       st.selectedKey = null;
       st.desiredTarget.copy(universeFraming.center);
       st.targetRadius = universeFraming.radius;
-      setZoomPct(
-        Math.round((universeFraming.radius / 105) * 100),
-      );
+      setZoomPct(100);
       return;
     }
-
     st.selectedKey = selectedPlanet.key;
-    st.desiredTarget.set(
-      selectedPlanet.position.x,
-      selectedPlanet.position.y,
-      selectedPlanet.position.z,
-    );
-    st.targetRadius = Math.max(selectedPlanet.size * 5, 7);
-    setZoomPct(Math.round((105 / st.targetRadius) * 100));
+    st.targetRadius = Math.max(selectedPlanet.size * 3.3, 5.5);
+    setZoomPct(Math.round((universeFraming.radius / st.targetRadius) * 100));
   }, [selectedPlanet, universeFraming]);
 
   useEffect(() => {
     const el = mountRef.current;
     if (!el) return undefined;
 
+    const st = cameraStateRef.current;
+    if (!st.selectedKey) { st.desiredTarget.copy(universeFraming.center); st.targetRadius = universeFraming.radius; st.radius = universeFraming.radius; st.target.copy(universeFraming.center); }
     const quality = qualityMode === 'auto' ? autoQuality : qualityMode;
-    const qualityConfig = {
-      high: { dpr: 1.6, stars: 4200, segments: 56, antialias: true },
-      standard: { dpr: 1.25, stars: 2200, segments: 48, antialias: true },
-      light: { dpr: 1, stars: 900, segments: 36, antialias: false },
-    }[quality] || {
-      dpr: 1.25, stars: 2200, segments: 48, antialias: true,
-    };
-
-    const renderer = new THREE.WebGLRenderer({
-      antialias: qualityConfig.antialias,
-      powerPreference: 'high-performance',
-    });
-
-    renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio || 1, qualityConfig.dpr),
-    );
-
-    renderer.setSize(
-      el.clientWidth || window.innerWidth,
-      el.clientHeight || window.innerHeight,
-    );
-
+    const qualityConfig = { high: { dpr: 1.75, stars: 4200, segments: 64, antialias: true }, standard: { dpr: 1.35, stars: 2400, segments: 56, antialias: true }, light: { dpr: 1.0, stars: 900, segments: 48, antialias: true } }[quality] || { dpr: 1.35, stars: 2400, segments: 56, antialias: true };
+    const renderer = new THREE.WebGLRenderer({ antialias: qualityConfig.antialias, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, qualityConfig.dpr));
+    renderer.setSize(el.clientWidth || window.innerWidth, el.clientHeight || window.innerHeight);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 1.12;
     el.innerHTML = '';
     el.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(
-      48,
-      (el.clientWidth || window.innerWidth) /
-        Math.max(el.clientHeight || window.innerHeight, 1),
-      0.1,
-      2200,
-    );
+    const camera = new THREE.PerspectiveCamera(45, (el.clientWidth || window.innerWidth) / Math.max(el.clientHeight || window.innerHeight, 1), 0.1, 2200);
 
-    scene.add(new THREE.AmbientLight(0x52617d, 0.8));
-
-    const directional = new THREE.DirectionalLight(0xdce8ff, 1.35);
-    directional.position.set(-80, 55, 65);
-    scene.add(directional);
+    const sunLight = new THREE.PointLight(0xfff1d4, 420, 340, 1.2);
+    scene.add(sunLight);
+    scene.add(new THREE.AmbientLight(0x829acb, 1.35));
+    scene.add(new THREE.HemisphereLight(0xa9c8ff, 0x26304f, 1.05));
+    const fillLight = new THREE.DirectionalLight(0x9bcaff, 1.65); fillLight.position.set(-70, 85, 55); scene.add(fillLight);
 
     const starSprite = makeStarSpriteTexture();
     const starCount = qualityConfig.stars;
-    const starPositions = new Float32Array(starCount * 3);
-    const starColors = new Float32Array(starCount * 3);
-
-    const coreColor = new THREE.Color('#d8e6ff');
-    const blueColor = new THREE.Color('#8daed8');
-    const violetColor = new THREE.Color('#b29acb');
-
+    const positions = new Float32Array(starCount * 3);
+    const colors = new Float32Array(starCount * 3);
+    const cCore = new THREE.Color('#d8e6ff');
+    const cArm = new THREE.Color('#8daed8');
+    const cDust = new THREE.Color('#b29acb');
+    const clusterCenters = Array.from({ length: 9 }, (_, j) => {
+      const a = rand(j * 19.3 + 5) * Math.PI * 2;
+      const z = (rand(j * 23.7 + 8) - 0.5) * 72;
+      const radius = 18 + rand(j * 31.1 + 2) * 65;
+      return new THREE.Vector3(Math.cos(a) * radius, z, Math.sin(a) * radius);
+    });
     for (let i = 0; i < starCount; i += 1) {
       const i3 = i * 3;
-      const azimuth = rand(i * 8.13 + 13) * Math.PI * 2;
-      const vertical = rand(i * 9.17 + 17) * 2 - 1;
-      const horizontal = Math.sqrt(1 - vertical * vertical);
-      const radius = 35 + Math.cbrt(rand(i * 7.31 + 11)) * 180;
-
-      starPositions[i3] = Math.cos(azimuth) * horizontal * radius;
-      starPositions[i3 + 1] = vertical * radius * 0.65;
-      starPositions[i3 + 2] = Math.sin(azimuth) * horizontal * radius;
-
-      const color = coreColor.clone().lerp(
-        rand(i * 10.3) > 0.82 ? violetColor : blueColor,
-        rand(i * 11.7) * 0.65,
-      );
-
-      starColors[i3] = color.r;
-      starColors[i3 + 1] = color.g;
-      starColors[i3 + 2] = color.b;
+      const clustered = rand(i * 1.37 + 2) > 0.28;
+      let x; let y; let z;
+      if (clustered) {
+        const center = clusterCenters[Math.floor(rand(i * 2.19 + 4) * clusterCenters.length)];
+        const spread = 3.5 + rand(i * 3.11 + 7) * 10;
+        x = center.x + (rand(i * 4.13 + 1) - 0.5) * spread * 2;
+        y = center.y + (rand(i * 5.17 + 3) - 0.5) * spread * 1.25;
+        z = center.z + (rand(i * 6.71 + 9) - 0.5) * spread * 2;
+      } else {
+        const radius = 18 + Math.cbrt(rand(i * 7.31 + 11)) * 92;
+        const azimuth = rand(i * 8.13 + 13) * Math.PI * 2;
+        const vertical = rand(i * 9.17 + 17) * 2 - 1;
+        const horizontal = Math.sqrt(1 - vertical * vertical);
+        x = Math.cos(azimuth) * horizontal * radius;
+        y = vertical * radius * 0.55;
+        z = Math.sin(azimuth) * horizontal * radius;
+      }
+      positions[i3] = x;
+      positions[i3 + 1] = y;
+      positions[i3 + 2] = z;
+      const distanceMix = clamp(Math.sqrt(x * x + y * y + z * z) / 115, 0, 1);
+      const mixed = cCore.clone().lerp(rand(i * 10.3) > 0.84 ? cDust : cArm, distanceMix * 0.72);
+      colors[i3] = mixed.r; colors[i3 + 1] = mixed.g; colors[i3 + 2] = mixed.b;
     }
-
-    const starGeometry = new THREE.BufferGeometry();
-    starGeometry.setAttribute(
-      'position',
-      new THREE.BufferAttribute(starPositions, 3),
-    );
-    starGeometry.setAttribute(
-      'color',
-      new THREE.BufferAttribute(starColors, 3),
-    );
-
-    const starMaterial = new THREE.PointsMaterial({
-      size: 0.82,
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    starGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    const starMat = new THREE.PointsMaterial({
+      size: 0.92,
       map: starSprite,
       vertexColors: true,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.9,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-
-    const stars = new THREE.Points(starGeometry, starMaterial);
+    const stars = new THREE.Points(starGeo, starMat);
     scene.add(stars);
 
-    // 自我星体使用组件级稳定坐标。
-    const selfStar = createSelfStar();
-    selfStar.group.position.set(
-      selfPosition.x,
-      selfPosition.y,
-      selfPosition.z,
-    );
+    const selfStar = createSelfStar(qualityConfig.segments);
+    selfStar.group.position.set(selfPosition.x, selfPosition.y, selfPosition.z);
     scene.add(selfStar.group);
+    const selfLight = new THREE.PointLight(0x6b8cff, 85, 42, 1.7);
+    selfLight.position.copy(selfStar.group.position); scene.add(selfLight);
 
-    const selfLight = new THREE.PointLight('#8498ff', 18, 35, 2);
-    selfLight.position.copy(selfStar.group.position);
-    scene.add(selfLight);
-
+    const loader = new THREE.TextureLoader();
     const nodes = [];
 
-    planets.forEach((planet) => {
+    planets.forEach((p) => {
       const group = new THREE.Group();
-      group.position.set(
-        planet.position.x,
-        planet.position.y,
-        planet.position.z,
-      );
+      group.rotation.x = p.inclination;
       scene.add(group);
 
-      const texture = makePlanetTexture(planet.archetype, planet.seed);
-      const material = new THREE.MeshStandardMaterial({
-        map: texture,
-        roughness: 0.88,
-        metalness: 0.015,
-        emissive: planet.archetype.emissive
-          ? new THREE.Color(planet.archetype.color).multiplyScalar(0.025)
-          : new THREE.Color('#000000'),
-      });
+      const fallback = fallbackTexture(p.archetype, p.seed);
+      const mat = p.archetype.emissive
+        ? new THREE.MeshStandardMaterial({ map: fallback, bumpMap: fallback.userData.bumpMap, bumpScale: 0.035, roughness: 0.82, metalness: 0.015, emissive: new THREE.Color(p.archetype.color), emissiveMap: fallback, emissiveIntensity: 0.24 })
+        : new THREE.MeshStandardMaterial({ map: fallback, bumpMap: fallback.userData.bumpMap, bumpScale: 0.045, roughness: 0.82, metalness: 0.01, emissive: new THREE.Color(p.archetype.color), emissiveMap: fallback, emissiveIntensity: 0.34 });
 
-      const mesh = new THREE.Mesh(
-        new THREE.SphereGeometry(
-          planet.size,
-          qualityConfig.segments,
-          Math.max(20, Math.floor(qualityConfig.segments * 0.7)),
-        ),
-        material,
-      );
-
-      mesh.rotation.z = planet.tilt;
-      mesh.userData = {
-        key: planet.key,
-        title: planet.title || '未命名的记忆',
-        archetype: planet.archetype.name,
-      };
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(p.size, qualityConfig.segments, Math.max(16, Math.floor(qualityConfig.segments * 0.75))), mat);
+      mesh.rotation.z = p.tilt;
+      mesh.userData = { key: p.key, title: p.title || '未命名的记忆', archetype: p.archetype.name };
       group.add(mesh);
 
-      const rimMaterial = createRimGlowMaterial(planet.archetype.rim);
-      const rim = new THREE.Mesh(
-        new THREE.SphereGeometry(
-          planet.size * 1.035,
-          Math.max(20, qualityConfig.segments - 8),
-          24,
-        ),
-        rimMaterial,
-      );
-      mesh.add(rim);
-
-      let cloud = null;
-      if (planet.archetype.clouds) {
-        cloud = new THREE.Mesh(
-          new THREE.SphereGeometry(
-            planet.size * 1.018,
-            Math.max(20, qualityConfig.segments - 8),
-            24,
-          ),
-          new THREE.MeshBasicMaterial({
-            color: '#d4e8f4',
-            transparent: true,
-            opacity: 0.055,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-          }),
+      let cloudMesh = null;
+      if (p.archetype.clouds) {
+        cloudMesh = new THREE.Mesh(
+          new THREE.SphereGeometry(p.size * 1.02, Math.max(20, qualityConfig.segments - 8), Math.max(12, Math.floor(qualityConfig.segments * 0.55))),
+          new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.52, depthWrite: false }),
         );
-        mesh.add(cloud);
+        mesh.add(cloudMesh);
       }
 
-      nodes.push({
-        data: planet,
-        group,
-        mesh,
-        material,
-        texture,
-        rim,
-        cloud,
+      if (!p.archetype.emissive) {
+        const rim = new THREE.Mesh(new THREE.SphereGeometry(p.size * 1.035, Math.max(20, qualityConfig.segments - 8), Math.max(12, Math.floor(qualityConfig.segments * 0.55))), createRimGlowMaterial(p.archetype.rim));
+        mesh.add(rim);
+      }
+
+      if (p.archetype.ring) {
+        const ringGeo = new THREE.RingGeometry(p.size * 1.38, p.size * 2.25, 96);
+        const ringMat = new THREE.MeshBasicMaterial({ color: p.archetype.rim, side: THREE.DoubleSide, transparent: true, opacity: 0.52 });
+        const ring = new THREE.Mesh(ringGeo, ringMat);
+        ring.rotation.x = Math.PI / 2 - 0.25;
+        mesh.add(ring);
+      }
+
+      loadTextureSafe(loader, p.archetype.mapUrl, fallback).then((tex) => {
+        if (tex !== fallback) { mat.map = tex; mat.needsUpdate = true; }
       });
+      if (p.archetype.bumpUrl && !p.archetype.emissive) {
+        loadTextureSafe(loader, p.archetype.bumpUrl, null).then((bump) => {
+          if (bump) { mat.bumpMap = bump; mat.bumpScale = 0.08; mat.needsUpdate = true; }
+        });
+      }
+      if (cloudMesh && p.archetype.cloudUrl) {
+        loadTextureSafe(loader, p.archetype.cloudUrl, null).then((cTex) => {
+          if (cTex) { cloudMesh.material.map = cTex; cloudMesh.material.needsUpdate = true; }
+        });
+      }
+
+      nodes.push({ data: p, mesh, cloudMesh, mat });
     });
 
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
+    const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const hitPoint = new THREE.Vector3();
 
     let dragging = false;
     let moved = false;
-    let lastX = 0;
-    let lastY = 0;
+    let lx = 0;
+    let ly = 0;
 
     const pickPlanet = (clientX, clientY) => {
       const rect = renderer.domElement.getBoundingClientRect();
       pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
-
-      const hits = raycaster.intersectObjects(
-        nodes.map((node) => node.mesh),
-        false,
-      );
-
+      const hits = raycaster.intersectObjects(nodes.map((n) => n.mesh), false);
       return hits[0]?.object || null;
     };
 
-    const onDown = (event) => {
+    const onDown = (e) => {
       dragging = true;
       moved = false;
-      lastX = event.clientX;
-      lastY = event.clientY;
+      lx = e.clientX;
+      ly = e.clientY;
     };
 
-    const onMove = (event) => {
-      const state = cameraStateRef.current;
-
+    const onMove = (e) => {
+      const st = cameraStateRef.current;
       if (!dragging) {
-        const hit = pickPlanet(event.clientX, event.clientY);
-
+        const hit = pickPlanet(e.clientX, e.clientY);
         if (hit) {
-          state.hoveredKey = hit.userData.key;
-          setHoverInfo({
-            x: event.clientX,
-            y: event.clientY,
-            title: hit.userData.title,
-            archetype: hit.userData.archetype,
-          });
+          st.hoveredKey = hit.userData.key;
+          setHoverInfo({ x: e.clientX, y: e.clientY, title: hit.userData.title, archetype: hit.userData.archetype });
         } else {
-          state.hoveredKey = null;
+          st.hoveredKey = null;
           setHoverInfo(null);
         }
         return;
       }
-
-      const dx = event.clientX - lastX;
-      const dy = event.clientY - lastY;
-
+      const dx = e.clientX - lx;
+      const dy = e.clientY - ly;
       if (Math.hypot(dx, dy) > 4) moved = true;
-
-      state.theta -= dx * 0.0052;
-      state.phi = clamp(
-        state.phi - dy * 0.0052,
-        0.18,
-        Math.PI - 0.18,
-      );
-
-      lastX = event.clientX;
-      lastY = event.clientY;
+      st.theta -= dx * 0.0052;
+      st.phi = clamp(st.phi - dy * 0.0052, 0.18, Math.PI - 0.18);
+      lx = e.clientX;
+      ly = e.clientY;
     };
 
-    const onUp = (event) => {
+    const onUp = (e) => {
       if (!dragging) return;
       dragging = false;
       if (moved) return;
-
-      const hit = pickPlanet(event.clientX, event.clientY);
-      if (hit?.userData?.key) {
-        setSelected(hit.userData.key);
-      }
+      const hit = pickPlanet(e.clientX, e.clientY);
+      if (hit?.userData?.key) setSelected(hit.userData.key);
     };
 
-    const onWheel = (event) => {
-      event.preventDefault();
-      const state = cameraStateRef.current;
-      const hit = pickPlanet(event.clientX, event.clientY);
-
+    // 滚轮缩放以“鼠标指向的星球或光标所在星盘位置”为锚点，不再强拉回中心
+    const onWheel = (e) => {
+      e.preventDefault();
+      const st = cameraStateRef.current;
+      const hit = pickPlanet(e.clientX, e.clientY);
       if (hit) {
-        const node = nodes.find(
-          (item) => item.data.key === hit.userData.key,
-        );
-        if (node) {
-          state.desiredTarget.copy(node.group.position);
+        st.hoveredKey = hit.userData.key;
+        st.desiredTarget.copy(hit.position);
+      } else if (!st.selectedKey) {
+        const rect = renderer.domElement.getBoundingClientRect();
+        pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+        raycaster.setFromCamera(pointer, camera);
+        if (raycaster.ray.intersectPlane(groundPlane, hitPoint)) {
+          st.cursorAnchor.copy(hitPoint).clampLength(0, 58);
+          st.desiredTarget.lerp(st.cursorAnchor, 0.55);
         }
       }
-
-      state.targetRadius = clamp(
-        state.targetRadius * (event.deltaY > 0 ? 1.14 : 0.86),
-        4,
-        760,
-      );
-
-      setZoomPct(Math.round((105 / state.targetRadius) * 100));
+      st.targetRadius = clamp(st.targetRadius * (e.deltaY > 0 ? 1.14 : 0.86), 3.4, 760);
+      setZoomPct(Math.round((universeFraming.radius / st.targetRadius) * 100));
     };
 
     const onResize = () => {
-      const width = el.clientWidth || window.innerWidth;
-      const height = Math.max(el.clientHeight || window.innerHeight, 1);
-
-      camera.aspect = width / height;
+      const nw = el.clientWidth || window.innerWidth;
+      const nh = Math.max(el.clientHeight || window.innerHeight, 1);
+      camera.aspect = nw / nh;
       camera.updateProjectionMatrix();
-      renderer.setSize(width, height);
-
-      // 屏幕比例变化时重新计算完整宇宙的合适镜头距离。
-      if (!cameraStateRef.current.selectedKey) {
-        const framing = calculateUniverseFraming(
-          planets,
-          selfPosition,
-          width / height,
-        );
-
-        cameraStateRef.current.desiredTarget.copy(framing.center);
-        cameraStateRef.current.targetRadius = framing.radius;
-      }
+      renderer.setSize(nw, nh);
     };
 
     const dom = renderer.domElement;
@@ -994,424 +745,183 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
     window.addEventListener('resize', onResize);
 
     let raf = 0;
-    let lastTime = performance.now();
-    let fpsStart = performance.now();
+    let last = performance.now();
+    let elapsed = 0;
+    let fpsWindowStart = performance.now();
     let fpsFrames = 0;
     let slowWindows = 0;
     let fastWindows = 0;
-    let lastQualityChange = 0;
+    let lastAutoChange = 0;
 
-    const animate = (time) => {
-      const dt = Math.min((time - lastTime) / 1000, 0.05);
-      lastTime = time;
+    const animate = (ts) => {
+      const dt = Math.min((ts - last) / 1000, 0.05);
+      last = ts;
+      elapsed += dt;
       fpsFrames += 1;
-
-      if (qualityMode === 'auto' && time - fpsStart >= 2200) {
-        const fps = fpsFrames * 1000 / (time - fpsStart);
-
-        if (fps < 27) {
-          slowWindows += 1;
-          fastWindows = 0;
-        } else if (fps > 49) {
-          fastWindows += 1;
-          slowWindows = 0;
-        } else {
-          slowWindows = 0;
-          fastWindows = 0;
+      if (qualityMode === 'auto' && ts - fpsWindowStart >= 2200) {
+        const fps = fpsFrames * 1000 / (ts - fpsWindowStart);
+        if (fps < 28) { slowWindows += 1; fastWindows = 0; }
+        else if (fps > 48) { fastWindows += 1; slowWindows = 0; }
+        else { slowWindows = 0; fastWindows = 0; }
+        if (ts - lastAutoChange > 6500 && slowWindows >= 2 && autoQuality !== 'light') {
+          const next = autoQuality === 'high' ? 'standard' : 'light';
+          setAutoQuality(next); lastAutoChange = ts; slowWindows = 0;
+        } else if (ts - lastAutoChange > 9000 && fastWindows >= 4 && autoQuality !== 'high') {
+          const next = autoQuality === 'light' ? 'standard' : 'high';
+          setAutoQuality(next); lastAutoChange = ts; fastWindows = 0;
         }
-
-        if (
-          time - lastQualityChange > 7000 &&
-          slowWindows >= 2 &&
-          autoQuality !== 'light'
-        ) {
-          setAutoQuality(autoQuality === 'high' ? 'standard' : 'light');
-          lastQualityChange = time;
-          slowWindows = 0;
-        } else if (
-          time - lastQualityChange > 10000 &&
-          fastWindows >= 4 &&
-          autoQuality !== 'high'
-        ) {
-          setAutoQuality(autoQuality === 'light' ? 'standard' : 'high');
-          lastQualityChange = time;
-          fastWindows = 0;
-        }
-
-        fpsStart = time;
-        fpsFrames = 0;
+        fpsWindowStart = ts; fpsFrames = 0;
       }
 
-      stars.rotation.y += dt * 0.002;
+      stars.rotation.y += dt * 0.006;
+      selfStar.core.rotation.y += dt * 0.075;
+      selfStar.core.rotation.x += dt * 0.018;
+      selfStar.halo.material.opacity = 0.065 + (Math.sin(elapsed * 1.15) + 1) * 0.018;
+      selfStar.ribbons.forEach((ribbon, i) => {
+        ribbon.rotation.y += dt * (i % 2 ? 0.035 : -0.028);
+        ribbon.rotation.x += dt * (i % 3 === 0 ? 0.018 : -0.012);
+      });
+      selfStar.crystals.forEach((crystal, i) => {
+        const phase = crystal.userData.floatPhase;
+        crystal.position.y = crystal.userData.baseY + Math.sin(elapsed * 0.72 + phase) * 0.48;
+        crystal.rotation.x += dt * (0.16 + i * 0.012);
+        crystal.rotation.y += dt * (0.2 - i * 0.014);
+      });
 
-      const state = cameraStateRef.current;
+      const st = cameraStateRef.current;
+      let trackPos = null;
 
-      nodes.forEach(({ data, mesh, cloud, group }) => {
+      nodes.forEach(({ data, mesh, cloudMesh, mat }) => {
+        mesh.position.set(data.position.x, data.position.y, data.position.z);
         mesh.rotation.y += dt * data.spinSpeed;
-        if (cloud) cloud.rotation.y += dt * data.spinSpeed * 1.2;
+        if (cloudMesh) cloudMesh.rotation.y += dt * (data.spinSpeed * 1.35);
 
-        const dimmed =
-          state.moodFilter !== 'all' &&
-          data.mood.key !== state.moodFilter;
-
+        const dimmed = st.moodFilter !== 'all' && data.mood.key !== st.moodFilter;
         mesh.visible = !dimmed;
 
-        if (mesh.children.length) {
-          mesh.children.forEach((child) => {
-            child.visible = !dimmed;
-          });
-        }
-
-        if (state.selectedKey === data.key) {
-          state.desiredTarget.copy(group.position);
+        if (st.selectedKey === data.key || (!st.selectedKey && st.hoveredKey === data.key && st.targetRadius < 34)) {
+          trackPos = mesh.position;
         }
       });
 
-      // 自我星体整体缓慢变化，不围绕其他星体运行。
-      selfStar.group.rotation.y += dt * 0.045;
-      selfStar.group.rotation.z = Math.sin(time * 0.00018) * 0.035;
-
-      selfStar.ribbons.forEach((ribbon, index) => {
-        ribbon.material.opacity =
-          0.56 + Math.sin(time * 0.0007 + index * 1.7) * 0.14;
-      });
-
-      selfStar.crystals.forEach((crystal) => {
-        crystal.group.position.y =
-          crystal.baseY +
-          Math.sin(time * 0.00055 * crystal.speed + crystal.phase) * 0.2;
-
-        crystal.group.rotation.x += dt * 0.12 * crystal.speed;
-        crystal.group.rotation.y += dt * 0.2 * crystal.speed;
-      });
-
-      selfStar.halo.material.opacity =
-        0.045 + Math.sin(time * 0.00045) * 0.012;
-
-      selfStar.outerHalo.material.opacity =
-        0.016 + Math.sin(time * 0.00032 + 1.2) * 0.006;
-
-      state.target.lerp(state.desiredTarget, 0.09);
-      state.radius += (state.targetRadius - state.radius) * 0.09;
-
-      if (!dragging && !state.selectedKey) {
-        state.theta += dt * 0.008;
+      if (trackPos) {
+        st.desiredTarget.copy(trackPos);
       }
 
-      camera.position.set(
-        state.target.x +
-          state.radius * Math.sin(state.phi) * Math.sin(state.theta),
-        state.target.y + state.radius * Math.cos(state.phi),
-        state.target.z +
-          state.radius * Math.sin(state.phi) * Math.cos(state.theta),
-      );
+      st.target.lerp(st.desiredTarget, 0.14);
+      st.radius += (st.targetRadius - st.radius) * 0.14;
+      if (!dragging && !st.selectedKey) st.theta += dt * 0.018;
 
-      camera.lookAt(state.target);
+      const rightOffset = st.selectedKey ? st.radius * 0.24 : 0;
+      camera.position.set(
+        st.target.x + st.radius * Math.sin(st.phi) * Math.sin(st.theta) + rightOffset,
+        st.target.y + st.radius * Math.cos(st.phi),
+        st.target.z + st.radius * Math.sin(st.phi) * Math.cos(st.theta),
+      );
+      camera.lookAt(st.target);
 
       renderer.render(scene, camera);
       raf = requestAnimationFrame(animate);
     };
-
-    // 初次创建场景时就使用宏观宇宙镜头。
-    if (!cameraStateRef.current.selectedKey) {
-      cameraStateRef.current.desiredTarget.copy(universeFraming.center);
-      cameraStateRef.current.targetRadius = universeFraming.radius;
-    }
-
     raf = requestAnimationFrame(animate);
 
     return () => {
       cancelAnimationFrame(raf);
-
       dom.removeEventListener('pointerdown', onDown);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       dom.removeEventListener('wheel', onWheel);
       window.removeEventListener('resize', onResize);
-
       starSprite.dispose();
-      starGeometry.dispose();
-      starMaterial.dispose();
-
-      nodes.forEach(({ mesh, material, texture, rim, cloud }) => {
-        mesh.geometry.dispose();
-        material.dispose();
-        texture.dispose();
-        rim.geometry.dispose();
-        rim.material.dispose();
-
-        if (cloud) {
-          cloud.geometry.dispose();
-          cloud.material.dispose();
-        }
-      });
-
-      // 释放自我星体的几何体、材质与贴图。
-      const disposedMaterials = new Set();
+      starGeo.dispose(); starMat.dispose();
       const disposedTextures = new Set();
-
       selfStar.group.traverse((object) => {
         if (object.geometry) object.geometry.dispose();
-
-        if (!object.material) return;
-
-        const materials = Array.isArray(object.material)
-          ? object.material
-          : [object.material];
-
+        const materials = Array.isArray(object.material) ? object.material : object.material ? [object.material] : [];
         materials.forEach((material) => {
-          if (disposedMaterials.has(material)) return;
-          disposedMaterials.add(material);
-
-          ['map', 'emissiveMap', 'bumpMap', 'alphaMap'].forEach((key) => {
+          ['map', 'emissiveMap', 'roughnessMap', 'normalMap'].forEach((key) => {
             const texture = material[key];
-            if (texture && !disposedTextures.has(texture)) {
-              disposedTextures.add(texture);
-              texture.dispose();
-            }
+            if (texture && !disposedTextures.has(texture)) { disposedTextures.add(texture); texture.dispose(); }
           });
-
           material.dispose();
         });
       });
-
-      renderer.dispose();
-      renderer.forceContextLoss();
+      nodes.forEach(({ mesh, cloudMesh, mat }) => {
+        mesh.geometry.dispose();
+        mat.map?.dispose();
+        mat.bumpMap?.dispose();
+        if (mat.emissiveMap && mat.emissiveMap !== mat.map) mat.emissiveMap.dispose();
+        mat.dispose();
+        mesh.children.forEach((child) => { if (child.geometry) child.geometry.dispose(); if (child.material) child.material.dispose(); });
+        if (cloudMesh?.material) cloudMesh.material.dispose();
+      });
+      renderer.dispose(); renderer.forceContextLoss();
     };
-  }, [
-    planets,
-    qualityMode,
-    autoQuality,
-    selfPosition,
-    universeFraming,
-  ]);
+  }, [planets, qualityMode, autoQuality, selfPosition]);
 
   const goList = () => {
-    try {
-      sessionStorage.setItem('memory_galaxy_dismissed', '1');
-    } catch {}
-
+    try { sessionStorage.setItem('memory_galaxy_dismissed', '1'); } catch {}
     if (onExitToHome) onExitToHome();
     else navigate('/');
-  };
-
-  const locateSelfStar = () => {
-    const state = cameraStateRef.current;
-
-    state.selectedKey = null;
-    state.desiredTarget.set(
-      selfPosition.x,
-      selfPosition.y,
-      selfPosition.z,
-    );
-    state.targetRadius = 17;
-
-    setSelected(null);
-    setZoomPct(Math.round((105 / state.targetRadius) * 100));
   };
 
   return (
     <>
       <style>{CSS}</style>
-
       <main className="universe">
         <div ref={mountRef} className="u-mount" />
 
         {hoverInfo && !selectedPlanet && (
-          <div
-            className="u-hover"
-            style={{ left: hoverInfo.x, top: hoverInfo.y }}
-          >
+          <div className="u-hover" style={{ left: hoverInfo.x, top: hoverInfo.y }}>
             {hoverInfo.archetype} · {hoverInfo.title}
           </div>
         )}
 
         <header className="u-head">
           <div>
-            <div className="u-kicker">
-              THE UNIVERSE WITHIN · THREE.JS
-            </div>
+            <div className="u-kicker">THE UNIVERSE WITHIN · THREE.JS</div>
             <h1 className="u-title">内心宇宙</h1>
-            <p className="u-sub">
-              记忆在三维深空中自然分布，自我星体独立漂流。
-            </p>
+            <p className="u-sub">鼠标滑到哪就锁定哪颗星球，滚轮放大，点击飞跃阅读。</p>
           </div>
-
           <div className="u-switch">
-            <button type="button" className="is-active">
-              <Orbit size={14} /> 内心宇宙
-            </button>
-
-            <button type="button" onClick={goList}>
-              <ArrowLeft size={14} /> 返回 Blog
-            </button>
+            <button type="button" className="is-active"><Orbit size={14} /> 内心宇宙</button>
+            <button type="button" onClick={goList}><ArrowLeft size={14} /> 返回 Blog</button>
           </div>
         </header>
 
-        <button
-          type="button"
-          className="u-locate"
-          onClick={locateSelfStar}
-        >
-          <LocateFixed size={14} />
-          定位自我星体
-        </button>
-
         <div className="u-filters">
-          <button
-            type="button"
-            className={`u-chip ${moodFilter === 'all' ? 'is-active' : ''}`}
-            onClick={() => setMoodFilter('all')}
-          >
-            全部
-          </button>
-
-          {PALETTES.map((palette) => (
-            <button
-              key={palette.key}
-              type="button"
-              className={`u-chip ${
-                moodFilter === palette.key ? 'is-active' : ''
-              }`}
-              onClick={() =>
-                setMoodFilter((previous) =>
-                  previous === palette.key ? 'all' : palette.key,
-                )
-              }
-            >
-              <i style={{ background: palette.color }} />
-              {palette.label}
+          <button type="button" className={`u-chip ${moodFilter === 'all' ? 'is-active' : ''}`} onClick={() => setMoodFilter('all')}>全部</button>
+          {PALETTES.map((p) => (
+            <button key={p.key} type="button" className={`u-chip ${moodFilter === p.key ? 'is-active' : ''}`} onClick={() => setMoodFilter((prev) => (prev === p.key ? 'all' : p.key))}>
+              <i style={{ background: p.color }} />{p.label}
             </button>
           ))}
         </div>
 
-        <div className="u-quality">
-          <span>画质</span>
+        <div className="u-quality"><span>画质</span><select value={qualityMode} onChange={(e) => setQualityMode(e.target.value)} aria-label="画质模式"><option value="auto">自动（{autoQuality === 'high' ? '高' : autoQuality === 'standard' ? '标准' : '轻量'}）</option><option value="high">高画质</option><option value="standard">标准画质</option><option value="light">轻量画质</option></select></div>
+        <div className="u-count">{moodFilter === 'all' ? planets.length : planets.filter((p) => p.mood.key === moodFilter).length} / {planets.length} MEMORY PLANETS</div>
 
-          <select
-            value={qualityMode}
-            onChange={(event) => setQualityMode(event.target.value)}
-            aria-label="画质模式"
-          >
-            <option value="auto">
-              自动（
-              {autoQuality === 'high'
-                ? '高'
-                : autoQuality === 'standard'
-                  ? '标准'
-                  : '轻量'}
-              ）
-            </option>
-            <option value="high">高画质</option>
-            <option value="standard">标准画质</option>
-            <option value="light">轻量画质</option>
-          </select>
-        </div>
-
-        <div className="u-count">
-          {moodFilter === 'all'
-            ? planets.length
-            : planets.filter((p) => p.mood.key === moodFilter).length}
-          {' / '}
-          {planets.length} MEMORY PLANETS
-        </div>
-
-        {moodFilter !== 'all' &&
-          planets.every((p) => p.mood.key !== moodFilter) && (
-            <div className="u-empty-filter">
-              暂时没有归入这个情绪的记忆
-            </div>
-          )}
+        {moodFilter !== 'all' && planets.every((p) => p.mood.key !== moodFilter) && <div className="u-empty-filter">暂时没有归入这个情绪的记忆</div>}
 
         <div className="u-zoom">
-          <button
-            aria-label="缩小"
-            onClick={() => {
-              const state = cameraStateRef.current;
-
-              state.targetRadius = clamp(
-                state.targetRadius * 1.25,
-                4,
-                760,
-              );
-
-              setZoomPct(Math.round((105 / state.targetRadius) * 100));
-            }}
-          >
-            <ZoomOut size={16} />
-          </button>
-
+          <button aria-label="缩小" onClick={() => { const st = cameraStateRef.current; st.targetRadius = clamp(st.targetRadius * 1.25, 3.4, 760); setZoomPct(Math.round((universeFraming.radius / st.targetRadius) * 100)); }}><ZoomOut size={16} /></button>
           <span>{zoomPct}%</span>
-
-          <button
-            aria-label="放大"
-            onClick={() => {
-              const state = cameraStateRef.current;
-
-              state.targetRadius = clamp(
-                state.targetRadius * 0.8,
-                4,
-                760,
-              );
-
-              setZoomPct(Math.round((105 / state.targetRadius) * 100));
-            }}
-          >
-            <ZoomIn size={16} />
-          </button>
+          <button aria-label="放大" onClick={() => { const st = cameraStateRef.current; st.targetRadius = clamp(st.targetRadius * 0.78, 3.4, 760); setZoomPct(Math.round((universeFraming.radius / st.targetRadius) * 100)); }}><ZoomIn size={16} /></button>
         </div>
 
         {selectedPlanet && (
           <div className="u-overlay">
             <aside className="u-panel">
-              <button
-                className="u-close"
-                onClick={() => setSelected(null)}
-                aria-label="关闭"
-              >
-                <X size={18} />
-              </button>
-
-              <div
-                className="u-mood"
-                style={{ color: selectedPlanet.mood.color }}
-              >
-                ● {selectedPlanet.archetype.name} ·
-                {selectedPlanet.mood.label}情绪
-              </div>
-
+              <button className="u-close" onClick={() => setSelected(null)} aria-label="关闭"><X size={18} /></button>
+              <div className="u-mood" style={{ color: selectedPlanet.mood.color }}>● {selectedPlanet.archetype.name} · {selectedPlanet.mood.label}情绪</div>
               <h2>{selectedPlanet.title || '未命名的记忆'}</h2>
-
-              <div className="u-date">
-                {dateOf(selectedPlanet)}
-              </div>
-
-              <div className="u-excerpt">
-                {selectedPlanet.excerpt ||
-                  String(selectedPlanet.body || '')
-                    .replace(/<[^>]*>/g, ' ')
-                    .slice(0, 560)}
-              </div>
-
+              <div className="u-date">{dateOf(selectedPlanet)}</div>
+              <div className="u-excerpt">{selectedPlanet.excerpt || String(selectedPlanet.body || '').replace(/<[^>]*>/g, ' ').slice(0, 560)}</div>
               <div className="u-objects">
-                {selectedPlanet.objects.map((object) => (
-                  <span className="u-object" key={object.name}>
-                    {object.icon} {object.name}
-                  </span>
-                ))}
+                {selectedPlanet.objects.map((o) => <span className="u-object" key={o.name}>{o.icon} {o.name}</span>)}
               </div>
-
-              <a
-                className="u-read"
-                href={`/post/${entryKey(selectedPlanet)}`}
-                onClick={(event) => {
-                  event.preventDefault();
-                  navigate(`/post/${entryKey(selectedPlanet)}`);
-                }}
-              >
-                <BookOpen size={15} />
-                阅读这段记忆
-                <ArrowUpRight size={15} />
+              <a className="u-read" href={`/post/${entryKey(selectedPlanet)}`} onClick={(e) => { e.preventDefault(); navigate(`/post/${entryKey(selectedPlanet)}`); }}>
+                <BookOpen size={15} /> 阅读这段记忆 <ArrowUpRight size={15} />
               </a>
             </aside>
           </div>

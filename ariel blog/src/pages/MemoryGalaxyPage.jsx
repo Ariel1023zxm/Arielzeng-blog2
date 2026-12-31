@@ -432,7 +432,7 @@ function createAuroraRibbon(points, color, width, phase = 0) {
   return mesh;
 }
 
-function createSelfStar(segments = 56) {
+function createSelfStar(segments = 56, growth = { color: '#65b9d4', strength: 0.45 }) {
   const group = new THREE.Group();
   const coreMaterial = new THREE.ShaderMaterial({
     uniforms: {
@@ -517,13 +517,44 @@ function createSelfStar(segments = 56) {
   group.add(core);
   const rim = new THREE.Mesh(new THREE.SphereGeometry(5.31, segments, 40), createRimGlowMaterial('#6b9fd0'));
   group.add(rim);
-  const halo = new THREE.Mesh(
-    new THREE.SphereGeometry(7.25, 48, 32),
-    new THREE.MeshBasicMaterial({
-      color:'#304b91', transparent:true, opacity:.022, side:THREE.BackSide,
-      depthWrite:false, blending:THREE.AdditiveBlending,
-    }),
-  );
+  // Thin atmospheric scattering: a close-fitting Fresnel shell, not a second visible sphere.
+  const haloMaterial = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.BackSide,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uTime: { value: 0 },
+      uColor: { value: new THREE.Color(growth.color) },
+      uStrength: { value: growth.strength },
+    },
+    vertexShader: `
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vNormalView = normalize(normalMatrix * normal);
+        vViewDir = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uStrength;
+      uniform vec3 uColor;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      void main() {
+        float fresnel = pow(1.0 - max(dot(normalize(vNormalView), normalize(vViewDir)), 0.0), 3.1);
+        float limb = smoothstep(0.18, 0.92, fresnel);
+        float breathing = 0.92 + 0.08 * sin(uTime * 0.24);
+        float alpha = limb * uStrength * breathing;
+        if (alpha < 0.008) discard;
+        gl_FragColor = vec4(uColor, alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+  const halo = new THREE.Mesh(new THREE.SphereGeometry(5.39, segments, 40), haloMaterial);
   group.add(halo);
 
   // Aurora is rendered on the planet surface; no detached orbital ribbons or floating crystals.
@@ -675,6 +706,14 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
 
   const positions = useMemo(() => generateMemoryPositions(entries), [entries]);
   const planets = useMemo(() => seedPlanets(entries, positions), [entries, positions]);
+  // Current automatic stage is a universe-scale proxy (public entry count), not a judgement of the person.
+  const selfGrowth = useMemo(() => {
+    const count = entries.length;
+    if (count >= 80) return { level: 4, name: '丰盈星域', color: '#a78bfa', strength: 0.78, description: '多种记忆主题逐渐交织，意识大气层呈现更丰富的色彩。' };
+    if (count >= 30) return { level: 3, name: '色彩萌生', color: '#72c8d8', strength: 0.66, description: '记忆之间开始形成稳定联系，青蓝与紫色光泽逐步显现。' };
+    if (count >= 10) return { level: 2, name: '微光沉积', color: '#638ed0', strength: 0.55, description: '持续记录为星体积累细微的大气辉光。' };
+    return { level: 1, name: '初始意识层', color: '#5685b8', strength: 0.44, description: '自我星球保持克制的蓝色薄大气，等待更多真实记录沉积。' };
+  }, [entries.length]);
   const selfPosition = useMemo(() => createInitialSelfStarPosition(), []);
   const universeFraming = useMemo(() => calculateUniverseFraming(planets, selfPosition), [planets, selfPosition]);
   const selectedSelf = selected === '__self_star__';
@@ -798,7 +837,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
     const memoryNebulae = createMemoryNebulae(planets);
     memoryNebulae.forEach(({ sprite }) => scene.add(sprite));
 
-    const selfStar = createSelfStar(qualityConfig.segments);
+    const selfStar = createSelfStar(qualityConfig.segments, selfGrowth);
     selfStar.group.position.set(selfPosition.x, selfPosition.y, selfPosition.z);
     const selfBasePosition = new THREE.Vector3(selfPosition.x, selfPosition.y, selfPosition.z);
     scene.add(selfStar.group);
@@ -1008,7 +1047,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
       selfStar.core.material.uniforms.uTime.value = elapsed;
       selfStar.core.rotation.y += dt * 0.018;
       selfStar.core.rotation.x = -0.12 + Math.sin(elapsed * 0.12) * 0.012;
-      selfStar.halo.material.opacity = 0.035 + (Math.sin(elapsed * 0.72) + 1) * 0.012;
+      selfStar.halo.material.uniforms.uTime.value = elapsed;
       selfStar.ribbons.forEach((ribbon, i) => {
         const attribute = ribbon.geometry.attributes.position;
         const base = ribbon.geometry.userData.basePositions;
@@ -1114,7 +1153,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
       });
       renderer.dispose(); renderer.forceContextLoss();
     };
-  }, [planets, qualityMode, autoQuality, selfPosition]);
+  }, [planets, qualityMode, autoQuality, selfPosition, selfGrowth]);
 
   const locateSelfStar = () => {
     const st = cameraStateRef.current;
@@ -1190,6 +1229,15 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
                 <div className="u-mood" style={{color:'#79c8e8'}}>✦ 自我星体 · 意识坐标</div>
                 <h2>自我星球</h2>
                 <div className="u-date">你的内心宇宙 · 持续演化的坐标</div>
+                <div className="u-growth" style={{ border: '1px solid rgba(125,170,220,.22)', borderRadius: 12, padding: '12px 14px', margin: '14px 0', background: 'rgba(70,105,160,.08)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center' }}>
+                    <strong style={{ color: selfGrowth.color }}>意识生长 · {selfGrowth.name}</strong>
+                    <span style={{ color: '#8795ad', fontSize: 12 }}>阶段 {selfGrowth.level} / 4</span>
+                  </div>
+                  <div style={{ height: 3, background: 'rgba(150,170,205,.13)', borderRadius: 4, margin: '9px 0' }}><div style={{ height: '100%', width: `${selfGrowth.level * 25}%`, background: selfGrowth.color, borderRadius: 4 }} /></div>
+                  <div style={{ color: '#aab5c9', fontSize: 13, lineHeight: 1.7 }}>{selfGrowth.description}</div>
+                  <div style={{ color: '#75839b', fontSize: 11, marginTop: 6 }}>当前阶段暂以公开文章数量作为宇宙生长指标；未来可接入主题丰富度、情绪跨度与自我描述。</div>
+                </div>
                 <div className="u-excerpt">这里代表的是你在整个记忆宇宙中的“自我”。它不是宇宙中心，也不支配其他星球的运行，而是一个持续存在、可以被定位的意识坐标。
 
 它的作用有三层：

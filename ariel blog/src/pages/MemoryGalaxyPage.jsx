@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowUpRight, BookOpen, Orbit, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, BookOpen, LocateFixed, Orbit, X, ZoomIn, ZoomOut } from 'lucide-react';
 import * as THREE from 'three';
 import { entryKey, fetchPublicEntries } from '../lib/data';
 import { createInitialSelfStarPosition, generateMemoryPositions } from '../lib/universeLayout';
@@ -436,6 +436,7 @@ const CSS = `
 .u-empty-filter{position:absolute;z-index:3;left:50%;top:50%;transform:translate(-50%,-50%);padding:12px 18px;border:1px solid #34465e;border-radius:12px;background:#080e18dd;color:#d3deea;font-size:13px;pointer-events:none}
 .u-quality{position:absolute;z-index:4;right:24px;top:112px;display:flex;align-items:center;gap:6px;padding:7px 9px;border:1px solid #263547;border-radius:999px;background:#080e18d9;color:#9eb0c5;font-size:11px;backdrop-filter:blur(8px)}.u-quality select{max-width:112px;border:0;outline:0;background:transparent;color:#e6edf6;font-size:11px}.u-quality option{background:#101a29;color:#fff}
 .u-count{position:absolute;z-index:3;left:clamp(20px,4vw,54px);bottom:24px;color:#73869c;font:11px monospace;letter-spacing:.1em}
+.u-locate{position:absolute;z-index:3;right:24px;bottom:76px;display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:0 13px;border:1px solid rgba(111,177,226,.38);border-radius:999px;background:rgba(8,18,34,.88);color:#dceeff;font-size:12px;cursor:pointer;backdrop-filter:blur(8px)}.u-locate:hover{background:rgba(22,43,70,.96);border-color:rgba(130,205,255,.7)}
 .u-zoom{position:absolute;z-index:3;right:24px;bottom:24px;display:flex;gap:6px;align-items:center}
 .u-zoom button{width:38px;height:38px;display:grid;place-items:center;background:#080e18d9;border:1px solid #263547;color:#e2e9f2;cursor:pointer}
 .u-zoom span{font:10px monospace;color:#8d9fb3;min-width:52px;text-align:center}
@@ -455,6 +456,7 @@ const CSS = `
 export default function MemoryGalaxyPage({ onExitToHome }) {
   const navigate = useNavigate();
   const mountRef = useRef(null);
+  const locatingSelfRef = useRef(false);
 
   const cameraStateRef = useRef({
     theta: 0.65,
@@ -499,6 +501,10 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
     const st = cameraStateRef.current;
     if (!selectedPlanet) {
       st.selectedKey = null;
+      if (locatingSelfRef.current) {
+        locatingSelfRef.current = false;
+        return;
+      }
       st.desiredTarget.copy(universeFraming.center);
       st.targetRadius = universeFraming.radius;
       setZoomPct(100);
@@ -599,7 +605,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
 
     planets.forEach((p) => {
       const group = new THREE.Group();
-      group.rotation.x = p.inclination;
+      group.rotation.x = (rand(p.seed + 101) - 0.5) * 0.22;
       scene.add(group);
 
       const fallback = fallbackTexture(p.archetype, p.seed);
@@ -859,6 +865,18 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
     };
   }, [planets, qualityMode, autoQuality, selfPosition]);
 
+  const locateSelfStar = () => {
+    const st = cameraStateRef.current;
+    st.selectedKey = null;
+    st.hoveredKey = null;
+    locatingSelfRef.current = true;
+    st.desiredTarget.set(selfPosition.x, selfPosition.y, selfPosition.z);
+    st.targetRadius = 24;
+    setSelected(null);
+    setHoverInfo(null);
+    setZoomPct(Math.round((universeFraming.radius / 24) * 100));
+  };
+
   const goList = () => {
     try { sessionStorage.setItem('memory_galaxy_dismissed', '1'); } catch {}
     if (onExitToHome) onExitToHome();
@@ -902,6 +920,10 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
         <div className="u-count">{moodFilter === 'all' ? planets.length : planets.filter((p) => p.mood.key === moodFilter).length} / {planets.length} MEMORY PLANETS</div>
 
         {moodFilter !== 'all' && planets.every((p) => p.mood.key !== moodFilter) && <div className="u-empty-filter">暂时没有归入这个情绪的记忆</div>}
+
+        <button type="button" className="u-locate" onClick={locateSelfStar} aria-label="定位自我星球">
+          <LocateFixed size={15} /> 定位自我星球
+        </button>
 
         <div className="u-zoom">
           <button aria-label="缩小" onClick={() => { const st = cameraStateRef.current; st.targetRadius = clamp(st.targetRadius * 1.25, 3.4, 760); setZoomPct(Math.round((universeFraming.radius / st.targetRadius) * 100)); }}><ZoomOut size={16} /></button>

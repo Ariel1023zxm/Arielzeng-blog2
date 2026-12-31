@@ -513,6 +513,7 @@ function createSelfStar(segments = 56) {
     coreMaterial,
   );
   core.rotation.z = -0.12;
+  core.userData = { selfStar: true, title: '自我星球', archetype: '意识星体' };
   group.add(core);
   const rim = new THREE.Mesh(new THREE.SphereGeometry(5.31, segments, 40), createRimGlowMaterial('#6b9fd0'));
   group.add(rim);
@@ -532,151 +533,64 @@ function createSelfStar(segments = 56) {
 }
 
 function createNebulaTexture(colorHex, variant = 0) {
-  // High-resolution, seamless-looking diffuse gas texture. The cloud fades
-  // irregularly at its edges instead of exposing a rectangular sprite boundary.
-  const width = 1024;
-  const height = 768;
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
+  // High-detail, softly feathered gas banks. Alpha is deliberately moderate:
+  // many broad layers build a veil while leaving planets readable through it.
+  const width = 1024, height = 768;
+  const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
   const ctx = canvas.getContext('2d');
   const color = new THREE.Color(colorHex).convertLinearToSRGB();
-  const baseR = Math.round(color.r * 255);
-  const baseG = Math.round(color.g * 255);
-  const baseB = Math.round(color.b * 255);
-
-  const makeGrid = (columns, rows, seed) => {
-    const values = new Float32Array(columns * rows);
-    for (let i = 0; i < values.length; i += 1) {
-      values[i] = rand(seed + i * 17.731);
-    }
-    return { columns, rows, values };
-  };
-  const grids = [
-    makeGrid(7, 5, variant * 91 + baseR * 0.7 + 11),
-    makeGrid(15, 10, variant * 137 + baseG * 0.9 + 23),
-    makeGrid(31, 22, variant * 173 + baseB * 1.1 + 37),
-    makeGrid(61, 44, variant * 211 + baseR + baseG + 53),
-  ];
-  const smooth = (t) => t * t * (3 - 2 * t);
-  const sampleNoise = (grid, u, v) => {
-    const gx = u * (grid.columns - 1);
-    const gy = v * (grid.rows - 1);
-    const x0 = Math.floor(gx), y0 = Math.floor(gy);
-    const x1 = Math.min(grid.columns - 1, x0 + 1);
-    const y1 = Math.min(grid.rows - 1, y0 + 1);
-    const tx = smooth(gx - x0), ty = smooth(gy - y0);
-    const at = (x, y) => grid.values[y * grid.columns + x];
-    const a = at(x0, y0) * (1 - tx) + at(x1, y0) * tx;
-    const b = at(x0, y1) * (1 - tx) + at(x1, y1) * tx;
-    return a * (1 - ty) + b * ty;
-  };
-
-  const image = ctx.createImageData(width, height);
-  const data = image.data;
-  for (let y = 0; y < height; y += 1) {
-    const v = y / (height - 1);
-    for (let x = 0; x < width; x += 1) {
-      const u = x / (width - 1);
-      const n0 = sampleNoise(grids[0], u, v);
-      const n1 = sampleNoise(grids[1], u, v);
-      const n2 = sampleNoise(grids[2], u, v);
-      const n3 = sampleNoise(grids[3], u, v);
-      const noise = n0 * 0.38 + n1 * 0.29 + n2 * 0.21 + n3 * 0.12;
-
-      // Irregular cloud silhouette with a wide feathered falloff. The alpha
-      // reaches zero well before the rectangular canvas edge, preventing the
-      // sprite card from reading as a visible horizontal/rectangular patch.
-      const warpX = (n1 - 0.5) * 0.12 + (n3 - 0.5) * 0.045;
-      const warpY = (n2 - 0.5) * 0.14 + (n0 - 0.5) * 0.04;
-      const dx = (u - 0.49 + warpX) / 0.53;
-      const dy = (v - 0.51 + warpY) / 0.57;
-      const radius = Math.sqrt(dx * dx + dy * dy);
-      const edgeNoise = (n1 - 0.5) * 0.16 + (n2 - 0.5) * 0.10 + (n3 - 0.5) * 0.045;
-      const edge = 0.76 + edgeNoise;
-      const envelope = smooth(Math.max(0, Math.min(1, (1.08 - radius) / 0.34)))
-        * (1 - smooth(Math.max(0, Math.min(1, (radius - edge) / 0.28))));
-      const wispyDensity = Math.max(0, (noise - 0.37) / 0.63);
-      const density = Math.pow(wispyDensity, 1.55) * envelope;
-      const alpha = Math.min(0.16, density * 0.16);
-      const colorShift = (n2 - 0.5) * 18 + (n3 - 0.5) * 10;
-      const index = (y * width + x) * 4;
-      data[index] = Math.max(0, Math.min(255, baseR + colorShift * 0.55));
-      data[index + 1] = Math.max(0, Math.min(255, baseG + colorShift * 0.7));
-      data[index + 2] = Math.max(0, Math.min(255, baseB + colorShift));
-      data[index + 3] = Math.round(alpha * 255);
-    }
+  const rgb = [color.r, color.g, color.b].map(v => Math.round(v * 255));
+  const grid = (cols, rows, seed) => { const a = new Float32Array(cols * rows); for(let i=0;i<a.length;i++) a[i]=rand(seed+i*19.17); return {cols,rows,a}; };
+  const grids = [grid(8,6,variant*31+3),grid(19,13,variant*47+7),grid(43,29,variant*61+11),grid(91,61,variant*79+17)];
+  const smooth=t=>t*t*(3-2*t);
+  const sample=(g,u,v)=>{const x=u*(g.cols-1),y=v*(g.rows-1),ix=Math.floor(x),iy=Math.floor(y),fx=smooth(x-ix),fy=smooth(y-iy);const at=(a,b)=>g.a[Math.min(g.rows-1,b)*g.cols+Math.min(g.cols-1,a)];return (at(ix,iy)*(1-fx)+at(ix+1,iy)*fx)*(1-fy)+(at(ix,iy+1)*(1-fx)+at(ix+1,iy+1)*fx)*fy;};
+  const image=ctx.createImageData(width,height), d=image.data;
+  for(let y=0;y<height;y++) for(let x=0;x<width;x++) {
+    const u=x/(width-1),v=y/(height-1), n0=sample(grids[0],u,v),n1=sample(grids[1],u,v),n2=sample(grids[2],u,v),n3=sample(grids[3],u,v);
+    const broad=n0*.42+n1*.30+n2*.19+n3*.09;
+    const warpX=(n1-.5)*.18+(n2-.5)*.07, warpY=(n0-.5)*.13+(n3-.5)*.06;
+    const dx=(u-.5+warpX)/.66,dy=(v-.5+warpY)/.69,r=Math.sqrt(dx*dx+dy*dy);
+    const envelope=1-smooth(clamp((r-.48)/.62,0,1));
+    const wisps=clamp((broad-.30)/.58,0,1);
+    const filaments=clamp((n2*.65+n3*.35-.39)/.48,0,1);
+    const density=Math.pow(wisps,1.18)*(.68+filaments*.32)*envelope;
+    const i=(y*width+x)*4, variation=(n2-.5)*20+(n3-.5)*12;
+    d[i]=clamp(rgb[0]+variation*.5,0,255); d[i+1]=clamp(rgb[1]+variation*.7,0,255); d[i+2]=clamp(rgb[2]+variation,0,255);
+    d[i+3]=Math.round(clamp(density*.30,0,.30)*255);
   }
-  ctx.putImageData(image, 0, 0);
-
-  // Fine, low-contrast filaments add structure without turning into noisy specks.
-  ctx.save();
-  ctx.globalCompositeOperation = 'source-over';
-  for (let i = 0; i < 9; i += 1) {
-    const x = width * (0.16 + rand(variant * 31 + i * 7.3) * 0.68);
-    const y = height * (0.18 + rand(variant * 47 + i * 9.1) * 0.64);
-    const rx = 65 + rand(variant * 59 + i * 13.7) * 155;
-    const ry = 18 + rand(variant * 71 + i * 15.9) * 52;
-    const filament = ctx.createRadialGradient(x, y, 2, x, y, rx);
-    filament.addColorStop(0, `rgba(${baseR},${baseG},${baseB},0.026)`);
-    filament.addColorStop(0.55, `rgba(${baseR},${baseG},${baseB},0.010)`);
-    filament.addColorStop(1, `rgba(${baseR},${baseG},${baseB},0)`);
-    ctx.fillStyle = filament;
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate((rand(variant * 83 + i * 19.1) - 0.5) * 0.8);
-    ctx.scale(1, ry / rx);
-    ctx.beginPath();
-    ctx.arc(0, 0, rx, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+  ctx.putImageData(image,0,0);
+  // Fine dust filaments: very low contrast, broad and irregular, not speckles.
+  for(let i=0;i<24;i++) {
+    const x=width*(.08+rand(variant*97+i*3.1)*.84), y=height*(.12+rand(variant*113+i*5.7)*.76);
+    const rx=70+rand(variant*131+i*7.9)*190, ry=12+rand(variant*149+i*11.3)*55;
+    const g=ctx.createRadialGradient(x,y,2,x,y,rx); g.addColorStop(0,`rgba(${rgb.join(',')},0.055)`);g.addColorStop(.55,`rgba(${rgb.join(',')},0.018)`);g.addColorStop(1,`rgba(${rgb.join(',')},0)`);
+    ctx.save();ctx.translate(x,y);ctx.rotate((rand(variant*157+i)-.5)*1.1);ctx.scale(1,ry/rx);ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,rx,0,Math.PI*2);ctx.fill();ctx.restore();
   }
-  ctx.restore();
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.magFilter = THREE.LinearFilter;
-  texture.generateMipmaps = true;
-  return texture;
+  const texture=new THREE.CanvasTexture(canvas); texture.colorSpace=THREE.SRGBColorSpace; texture.minFilter=THREE.LinearMipmapLinearFilter; texture.magFilter=THREE.LinearFilter; texture.generateMipmaps=true; return texture;
 }
 
 function createMemoryNebulae(planets) {
   if (!planets.length) return [];
-  const groups = new Map();
-  planets.forEach((planet) => {
-    const p = planet.position;
-    const key = planet.groupKey || `region:${Math.round(p.x / 42)}:${Math.round(p.y / 34)}:${Math.round(p.z / 42)}`;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(planet);
-  });
-  const result = [];
-  let index = 0;
-  groups.forEach((members) => {
-    const center = new THREE.Vector3();
-    members.forEach((p) => center.add(new THREE.Vector3(p.position.x, p.position.y, p.position.z)));
-    center.multiplyScalar(1 / members.length);
-    const color = members.reduce((sum, p) => sum.add(new THREE.Color(p.mood.color)), new THREE.Color(0, 0, 0)).multiplyScalar(1 / members.length);
-    const baseScale = members.length > 1 ? 48 + Math.sqrt(members.length) * 13 : 38;
-    // Two offset, broad translucent layers read as a continuous mist bank rather than a glowing blob.
-    for (let layer = 0; layer < 2; layer += 1) {
-      const texture = createNebulaTexture(`#${color.getHexString()}`, index + layer);
-      const material = new THREE.SpriteMaterial({
-        map: texture, color: 0xffffff, transparent: true,
-        opacity: layer === 0 ? 0.48 : 0.27,
-        blending: THREE.NormalBlending, depthWrite: false, depthTest: false,
-      });
-      const sprite = new THREE.Sprite(material);
-      sprite.position.copy(center);
-      sprite.position.x += (layer ? 1 : -1) * baseScale * 0.12;
-      sprite.position.y += (layer ? -1 : 1) * baseScale * 0.055;
-      const stretch = layer ? 1.55 : 1.9;
-      sprite.scale.set(baseScale * stretch, baseScale * (layer ? 0.72 : 0.88), 1);
-      sprite.renderOrder = -2;
-      result.push({ sprite, texture, material, phase: rand(index + layer * 11 + 17) * Math.PI * 2, baseOpacity: layer === 0 ? 0.48 : 0.27 });
-    }
-    index += 1;
-  });
+  const min=new THREE.Vector3(Infinity,Infinity,Infinity), max=new THREE.Vector3(-Infinity,-Infinity,-Infinity);
+  planets.forEach(p=>{const v=new THREE.Vector3(p.position.x,p.position.y,p.position.z);min.min(v);max.max(v);});
+  const center=min.clone().add(max).multiplyScalar(.5);
+  const span=max.clone().sub(min); const scale=Math.max(span.length(),90);
+  const colors=['#526da9','#72539d','#397f9b','#9b668b','#8a765f','#3e6790','#a17b9b','#527e78'];
+  const result=[];
+  // Broad cloud banks are distributed through the whole memory field, not attached to individual planets.
+  const count=Math.max(9,Math.min(16,Math.ceil(planets.length/2)+7));
+  for(let i=0;i<count;i++) {
+    const a=rand(i*23+5)*Math.PI*2, b=(rand(i*31+9)-.5)*Math.PI*.72;
+    const distance=scale*(.10+rand(i*37+13)*.36);
+    const pos=center.clone().add(new THREE.Vector3(Math.cos(a)*Math.cos(b)*distance,Math.sin(b)*distance*.72,Math.sin(a)*Math.cos(b)*distance));
+    const color=colors[i%colors.length];
+    const texture=createNebulaTexture(color,i+1);
+    const material=new THREE.SpriteMaterial({map:texture,color:0xffffff,transparent:true,opacity:.58,blending:THREE.NormalBlending,depthWrite:false,depthTest:true,toneMapped:false});
+    const sprite=new THREE.Sprite(material); sprite.position.copy(pos);
+    const width=scale*(.72+rand(i*41+19)*.62), height=width*(.34+rand(i*43+21)*.28);
+    sprite.scale.set(width,height,1); sprite.material.rotation=(rand(i*47+25)-.5)*.9;
+    sprite.renderOrder=-1; result.push({sprite,texture,material,phase:rand(i*53+29)*Math.PI*2,baseOpacity:.58});
+  }
   return result;
 }
 
@@ -763,7 +677,8 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
   const planets = useMemo(() => seedPlanets(entries, positions), [entries, positions]);
   const selfPosition = useMemo(() => createInitialSelfStarPosition(), []);
   const universeFraming = useMemo(() => calculateUniverseFraming(planets, selfPosition), [planets, selfPosition]);
-  const selectedPlanet = selected ? planets.find((p) => p.key === selected) : null;
+  const selectedSelf = selected === '__self_star__';
+  const selectedPlanet = selected && !selectedSelf ? planets.find((p) => p.key === selected) : null;
 
   useEffect(() => {
     cameraStateRef.current.moodFilter = moodFilter;
@@ -771,6 +686,13 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
 
   useEffect(() => {
     const st = cameraStateRef.current;
+    if (selectedSelf) {
+      st.selectedKey = null;
+      locatingSelfRef.current = true;
+      st.desiredTarget.set(selfPosition.x, selfPosition.y, selfPosition.z);
+      st.targetRadius = 24;
+      return;
+    }
     if (!selectedPlanet) {
       st.selectedKey = null;
       if (locatingSelfRef.current) {
@@ -784,7 +706,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
     st.selectedKey = selectedPlanet.key;
     st.targetRadius = Math.max(selectedPlanet.size * 3.3, 5.5);
     setZoomPct(Math.round((universeFraming.radius / st.targetRadius) * 100));
-  }, [selectedPlanet, universeFraming]);
+  }, [selectedPlanet, selectedSelf, selfPosition, universeFraming]);
 
   useEffect(() => {
     const el = mountRef.current;
@@ -972,7 +894,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
       pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(nodes.map((n) => n.mesh), false);
+      const hits = raycaster.intersectObjects([...nodes.map((n) => n.mesh), selfStar.core], false);
       return hits[0]?.object || null;
     };
 
@@ -989,7 +911,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
       if (!dragging) {
         const hit = pickPlanet(e.clientX, e.clientY);
         if (hit) {
-          st.hoveredKey = hit.userData.key;
+          st.hoveredKey = hit.userData.key || '__self_star__';
           setHoverInfo({ x: e.clientX, y: e.clientY, title: hit.userData.title, archetype: hit.userData.archetype });
         } else {
           st.hoveredKey = null;
@@ -1011,7 +933,8 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
       dragging = false;
       if (moved) return;
       const hit = pickPlanet(e.clientX, e.clientY);
-      if (hit?.userData?.key) { locatingSelfRef.current = false; setSelected(hit.userData.key); }
+      if (hit?.userData?.selfStar) { locatingSelfRef.current = true; setSelected('__self_star__'); cameraStateRef.current.desiredTarget.copy(selfStar.group.position); cameraStateRef.current.targetRadius = 24; }
+      else if (hit?.userData?.key) { locatingSelfRef.current = false; setSelected(hit.userData.key); }
     };
 
     // 滚轮缩放以“鼠标指向的星球或光标所在星盘位置”为锚点，不再强拉回中心
@@ -1259,20 +1182,32 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
           <button aria-label="放大" onClick={() => { const st = cameraStateRef.current; st.targetRadius = clamp(st.targetRadius * 0.78, 3.4, 430); setZoomPct(Math.round((universeFraming.radius / st.targetRadius) * 100)); }}><ZoomIn size={16} /></button>
         </div>
 
-        {selectedPlanet && (
+        {(selectedPlanet || selectedSelf) && (
           <div className="u-overlay">
             <aside className="u-panel">
               <button className="u-close" onClick={() => setSelected(null)} aria-label="关闭"><X size={18} /></button>
-              <div className="u-mood" style={{ color: selectedPlanet.mood.color }}>● {selectedPlanet.archetype.name} · {selectedPlanet.mood.label}情绪</div>
+              {selectedSelf ? (<>
+                <div className="u-mood" style={{color:'#79c8e8'}}>✦ 自我星体 · 意识坐标</div>
+                <h2>自我星球</h2>
+                <div className="u-date">你的内心宇宙 · 持续演化的坐标</div>
+                <div className="u-excerpt">这里代表的是你在整个记忆宇宙中的“自我”。它不是宇宙中心，也不支配其他星球的运行，而是一个持续存在、可以被定位的意识坐标。
+
+它的作用有三层：
+
+<strong>身份锚点</strong>：提醒你，这片宇宙由你的真实经历、思考与情绪构成；无论文章星球如何增加、星系如何扩张，自我星球始终有自己的位置。
+
+<strong>成长映射</strong>：未来可以根据你持续写下的内容，呈现不同阶段的主题、情绪与关注点变化，让它成为观察自我变化的入口。
+
+<strong>空间参照</strong>：它不固定在宇宙中心，也不沿规则圆轨道运行，而是在不断扩大的空间中缓慢、不规则地漂动；定位功能始终可以将视角带回它当前的位置。
+
+它象征的不是“最重要的一颗星”，而是那个不断经历、记忆、理解并继续成长的你。</div>
+                <div className="u-objects"><span className="u-object">✦ 身份锚点</span><span className="u-object">⌁ 自我演化</span><span className="u-object">◎ 空间定位</span></div>
+              </>) : (<><div className="u-mood" style={{ color: selectedPlanet.mood.color }}>● {selectedPlanet.archetype.name} · {selectedPlanet.mood.label}情绪</div>
               <h2>{selectedPlanet.title || '未命名的记忆'}</h2>
               <div className="u-date">{dateOf(selectedPlanet)}</div>
               <div className="u-excerpt">{selectedPlanet.excerpt || String(selectedPlanet.body || '').replace(/<[^>]*>/g, ' ').slice(0, 560)}</div>
-              <div className="u-objects">
-                {selectedPlanet.objects.map((o) => <span className="u-object" key={o.name}>{o.icon} {o.name}</span>)}
-              </div>
-              <a className="u-read" href={`/post/${entryKey(selectedPlanet)}`} onClick={(e) => { e.preventDefault(); navigate(`/post/${entryKey(selectedPlanet)}`); }}>
-                <BookOpen size={15} /> 阅读这段记忆 <ArrowUpRight size={15} />
-              </a>
+              <div className="u-objects">{selectedPlanet.objects.map((o) => <span className="u-object" key={o.name}>{o.icon} {o.name}</span>)}</div>
+              <a className="u-read" href={`/post/${entryKey(selectedPlanet)}`} onClick={(e) => { e.preventDefault(); navigate(`/post/${entryKey(selectedPlanet)}`); }}><BookOpen size={15} /> 阅读这段记忆 <ArrowUpRight size={15} /></a></>)}
             </aside>
           </div>
         )}

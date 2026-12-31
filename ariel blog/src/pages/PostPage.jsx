@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Check, Link2 } from 'lucide-react';
@@ -14,6 +15,39 @@ const paragraphs = (text) =>
     .map((item) => item.trim())
     .filter(Boolean);
 
+const normalizeKey = (value) => {
+  if (value === undefined || value === null) return '';
+  return String(value).trim();
+};
+
+const decodeKey = (value) => {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+};
+
+const findEntryInList = (list, key) => {
+  const target = normalizeKey(key);
+  const decodedTarget = normalizeKey(decodeKey(target));
+
+  if (!target) return null;
+
+  return list.find((item) => {
+    const candidates = [
+      item.id,
+      item.slug,
+      entryKey(item)
+    ].map(normalizeKey);
+
+    return candidates.some(
+      (candidate) =>
+        candidate === target || candidate === decodedTarget
+    );
+  }) || null;
+};
+
 export default function PostPage() {
   const { key } = useParams();
   const { data } = useSite();
@@ -26,16 +60,40 @@ export default function PostPage() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([fetchEntryByKey(key), fetchPublicEntries()])
-      .then(([item, list]) => {
-        if (!active) return;
-        setEntry(item);
-        setAll(list);
-        setState('done');
-      })
-      .catch(() => {
-        if (active) setState('error');
-      });
+
+    setState('loading');
+    setEntry(null);
+
+    const load = async () => {
+      const [detailResult, listResult] = await Promise.allSettled([
+        fetchEntryByKey(key),
+        fetchPublicEntries()
+      ]);
+
+      if (!active) return;
+
+      const list =
+        listResult.status === 'fulfilled' && Array.isArray(listResult.value)
+          ? listResult.value
+          : [];
+
+      const detail =
+        detailResult.status === 'fulfilled'
+          ? detailResult.value
+          : null;
+
+      // 优先使用详情查询结果；失败时从公开文章列表中匹配。
+      const matched = detail || findEntryInList(list, key);
+
+      setAll(list);
+      setEntry(matched);
+      setState('done');
+    };
+
+    load().catch(() => {
+      if (active) setState('error');
+    });
+
     return () => {
       active = false;
     };
@@ -67,10 +125,16 @@ export default function PostPage() {
     return <NotFoundPage />;
   }
 
-  const siblings = all.filter((item) => item.section_id === entry.section_id);
+  const siblings = all.filter(
+    (item) => item.section_id === entry.section_id
+  );
+
   const index = siblings.findIndex((item) => item.id === entry.id);
   const newer = index > 0 ? siblings[index - 1] : null;
-  const older = index >= 0 && index < siblings.length - 1 ? siblings[index + 1] : null;
+  const older =
+    index >= 0 && index < siblings.length - 1
+      ? siblings[index + 1]
+      : null;
 
   return (
     <article className="wrap" data-component="post-page">
@@ -78,24 +142,46 @@ export default function PostPage() {
         <aside className="meta-rail">
           {entry.tag && <span className="eyebrow">{entry.tag}</span>}
           {entry.date_label && <span className="meta">{entry.date_label}</span>}
+
           <Link to="/archive" className="btn btn-quiet">
             全部文章
           </Link>
-          <button type="button" className="btn btn-quiet" onClick={copyLink} style={{ gap: 6 }}>
-            {copied ? <Check size={13} strokeWidth={1.6} /> : <Link2 size={13} strokeWidth={1.6} />}
+
+          <button
+            type="button"
+            className="btn btn-quiet"
+            onClick={copyLink}
+            style={{ gap: 6 }}
+          >
+            {copied ? (
+              <Check size={13} strokeWidth={1.6} />
+            ) : (
+              <Link2 size={13} strokeWidth={1.6} />
+            )}
             {copied ? '链接已复制' : '复制链接'}
           </button>
         </aside>
 
         <div>
           {entry.layout === 'wide' && entry.cover_url && (
-            <MediaImage className="post-cover is-wide" src={entry.cover_url} alt="" />
+            <MediaImage
+              className="post-cover is-wide"
+              src={entry.cover_url}
+              alt=""
+            />
           )}
 
           <header style={{ marginBottom: 32 }}>
-            <h1 className="h2" style={{ fontSize: 'clamp(28px, 4vw, 40px)', lineHeight: 1.24 }}>
+            <h1
+              className="h2"
+              style={{
+                fontSize: 'clamp(28px, 4vw, 40px)',
+                lineHeight: 1.24
+              }}
+            >
               {entry.title || '未命名'}
             </h1>
+
             {entry.excerpt && (
               <p className="deck" style={{ marginTop: 18 }}>
                 {entry.excerpt}
@@ -124,6 +210,7 @@ export default function PostPage() {
             ) : (
               <div />
             )}
+
             {older && (
               <Link to={`/post/${entryKey(older)}`}>
                 <span className="caption">较早的一篇 →</span>
@@ -136,4 +223,3 @@ export default function PostPage() {
     </article>
   );
 }
-

@@ -66,28 +66,35 @@ function moodOf(e) {
 
 function archetypeOf(e, mood, seed) {
   const t = getText(e).toLowerCase();
-  const objects = objectsOf(e);
   const has = (...words) => words.some((w) => t.includes(w));
-  let base;
-  if (has('海', '海边', '海洋', '湖', '河', '雨', '雪')) base = ['#276b91', '#79c9d8'];
-  else if (has('森林', '树', '花', '草地', '植物')) base = ['#315f50', '#9acb8c'];
-  else if (has('山', '岩石', '沙漠', '旅行')) base = ['#80634e', '#d2a77b'];
-  else if (has('城市', '建筑', '街道', '房间')) base = ['#555d79', '#b5a8d8'];
-  else if (has('音乐', '歌', '梦', '星空')) base = ['#433b83', '#a79be9'];
-  else base = ['#385b82', '#91b5d7'];
-  const hue = rand(seed + 71) * 0.16 - 0.08;
-  const a = new THREE.Color(base[0]);
-  const b = new THREE.Color(base[1]);
-  a.offsetHSL(hue, (rand(seed + 73) - 0.5) * 0.12, (rand(seed + 79) - 0.5) * 0.08);
-  b.offsetHSL(hue, (rand(seed + 83) - 0.5) * 0.16, (rand(seed + 89) - 0.5) * 0.1);
-  const color = `#${a.getHexString()}`;
-  const rim = `#${b.getHexString()}`;
+  let preferred = 'earth';
+  if (has('太阳', '阳光', '日出', '日落', '热烈', '燃烧')) preferred = 'sun';
+  else if (has('海', '海边', '海洋', '湖', '河', '雨', '雪', '冰')) preferred = 'neptune';
+  else if (has('森林', '树', '花', '草地', '植物', '自然')) preferred = 'earth';
+  else if (has('山', '岩石', '沙漠', '旅行', '城市', '建筑')) preferred = 'mars';
+  else if (has('音乐', '歌', '梦', '星空', '宇宙', '想象')) preferred = 'jupiter';
+  else if (has('书', '阅读', '写作', '文字', '思考')) preferred = 'moon';
+  else if (has('朋友', '家人', '关系', '成长', '时间')) preferred = 'saturn';
+  const archetypePool = ARCHETYPES.filter((item) => item.id !== preferred);
+  const chosen = rand(seed + 61) > 0.72
+    ? archetypePool[Math.floor(rand(seed + 67) * archetypePool.length)]
+    : ARCHETYPES.find((item) => item.id === preferred);
+  const base = new THREE.Color(chosen.color);
+  const rimColor = new THREE.Color(chosen.rim);
+  const hue = rand(seed + 71) * 0.12 - 0.06;
+  base.offsetHSL(hue, (rand(seed + 73) - 0.5) * 0.16, (rand(seed + 79) - 0.5) * 0.1);
+  rimColor.offsetHSL(hue, (rand(seed + 83) - 0.5) * 0.12, (rand(seed + 89) - 0.5) * 0.08);
+  const naturallyRinged = chosen.id === 'saturn';
+  const ring = naturallyRinged || rand(seed + 97) > 0.64;
   return {
-    id: `memory-${objects[0]?.name || 'world'}`,
-    name: objects.slice(0, 2).map((o) => o.name).join(' · ') || '记忆星球',
-    color, rim, ring: rand(seed + 97) > 0.42,
-    clouds: has('海', '天空', '云', '雨', '雾', '梦'),
-    emissive: mood.key === 'bright',
+    ...chosen,
+    id: chosen.id,
+    name: chosen.name,
+    color: `#${base.getHexString()}`,
+    rim: `#${rimColor.getHexString()}`,
+    ring,
+    clouds: Boolean(chosen.clouds) || has('海', '天空', '云', '雨', '雾', '梦'),
+    emissive: chosen.emissive || mood.key === 'bright' && chosen.id === 'sun',
     mapUrl: null, bumpUrl: null, cloudUrl: null,
   };
 }
@@ -111,7 +118,8 @@ function seedPlanets(entries, positions) {
     const archetype = archetypeOf(e, mood, h);
     const key = String(e?.id ?? e?.slug ?? e?.title ?? i);
     const position = positions.get(key) || { x: (rand(h + 17) - 0.5) * 80, y: (rand(h + 19) - 0.5) * 45, z: (rand(h + 23) - 0.5) * 80 };
-    const size = (archetype.id === 'sun' ? 2.4 : archetype.id === 'jupiter' ? 2.05 : 1.55) + rand(h + 23) * 0.55;
+    const sizeBase = ({ sun: 2.15, jupiter: 2.0, saturn: 1.72, earth: 1.52, mars: 1.42, neptune: 1.62, moon: 1.28 })[archetype.id] || 1.5;
+    const size = sizeBase + rand(h + 23) * 0.48;
     return {
       ...e, key, mood, archetype, objects: objectsOf(e),
       position: { x: position.x, y: position.y, z: position.z },
@@ -405,27 +413,18 @@ function createSelfStar(segments = 56) {
           mix(hash(i+vec2(0.0,1.0)),hash(i+vec2(1.0,1.0)),f.x),f.y);
       }
       void main() {
-        vec2 uv = vUv;
-        vec2 drift = vec2(uTime * 0.006, -uTime * 0.003);
-        float broad = noise(uv * vec2(5.0, 3.0) + drift);
-        float mid = noise(uv * vec2(13.0, 8.0) - drift * 1.7);
-        float fine = noise(uv * vec2(42.0, 25.0) + drift * 2.4);
-        float ridges = sin(uv.x * 31.0 + broad * 8.0 + sin(uv.y * 17.0 + uTime * .018) * 2.0);
-        float terrain = broad * .58 + mid * .29 + fine * .13;
-        vec3 color = mix(vec3(.012,.025,.09), uBlue, smoothstep(.22,.78,terrain));
-        color = mix(color, uViolet, smoothstep(.48,.82,mid) * .48);
-        float mineral = smoothstep(.70,.91,terrain) * smoothstep(.15,.75,abs(ridges));
-        color = mix(color, vec3(.25,.34,.62), mineral * .34);
-        float auroraBand = sin(uv.x * 18.0 + broad * 9.0 + sin(uv.y * 13.0 + uTime * .055) * 2.5);
-        float aurora = smoothstep(.66,.94,auroraBand * .5 + .5) * (0.35 + mid * .65);
-        color = mix(color, uCyan, aurora * .34);
-        float pinkVeil = smoothstep(.77,.96,noise(uv * vec2(7.0,4.0) + vec2(-uTime*.008,uTime*.005)));
-        color = mix(color, uPink, pinkVeil * .12);
-        float microDetail = (fine - .5) * .10;
-        color += vec3(microDetail * .55, microDetail * .7, microDetail);
-        float limb = pow(1.0 - max(dot(normalize(vNormalView), vec3(0.0,0.0,1.0)), 0.0), 2.8);
-        color += uCyan * limb * .12;
-        gl_FragColor = vec4(color, 1.0);
+        vec2 uv=vUv;
+        float n=noise(uv*vec2(8.0,5.0)+vec2(uTime*.035,-uTime*.022));
+        float d=noise(uv*vec2(19.0,12.0)-vec2(uTime*.018,uTime*.012));
+        float wave=sin((uv.x*8.0+n*3.0+sin(uv.y*9.0+uTime*.12))*3.0);
+        float aurora=smoothstep(.48,.88,wave*.5+.5);
+        vec3 color=mix(uBlue,uViolet,smoothstep(.18,.82,n));
+        color=mix(color,uCyan,aurora*.36);
+        color=mix(color,uPink,smoothstep(.72,.96,d)*.13);
+        color*=.82+n*.24+d*.08;
+        float fresnel=pow(1.0-max(dot(normalize(vNormalView),vec3(0.0,0.0,1.0)),0.0),2.0);
+        color+=uCyan*fresnel*.22;
+        gl_FragColor=vec4(color,1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
@@ -485,28 +484,30 @@ function createSelfStar(segments = 56) {
   return {group,core,ribbons,halo,crystals,texture:null};
 }
 
-function createNebulaTexture(colorHex) {
-  const canvas=document.createElement('canvas');
-  canvas.width=256; canvas.height=256;
-  const ctx=canvas.getContext('2d');
-  const color=new THREE.Color(colorHex).convertLinearToSRGB();
-  const r=Math.round(color.r*255),g=Math.round(color.g*255),b=Math.round(color.b*255);
-  const gradient=ctx.createRadialGradient(128,128,8,128,128,126);
-  gradient.addColorStop(0,`rgba(${r},${g},${b},0.28)`);
-  gradient.addColorStop(.28,`rgba(${r},${g},${b},0.18)`);
-  gradient.addColorStop(.62,`rgba(${r},${g},${b},0.07)`);
-  gradient.addColorStop(1,`rgba(${r},${g},${b},0)`);
-  ctx.fillStyle=gradient; ctx.fillRect(0,0,256,256);
-  for(let i=0;i<7;i+=1){
-    const x=72+rand(i*13.7+r)*112,y=70+rand(i*17.1+g)*112;
-    const radius=24+rand(i*23.3+b)*34;
-    const lobe=ctx.createRadialGradient(x,y,2,x,y,radius);
-    lobe.addColorStop(0,`rgba(${r},${g},${b},0.11)`);
-    lobe.addColorStop(1,`rgba(${r},${g},${b},0)`);
-    ctx.fillStyle=lobe; ctx.fillRect(x-radius,y-radius,radius*2,radius*2);
+function createNebulaTexture(colorHex, variant = 0) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 384; canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  const color = new THREE.Color(colorHex).convertLinearToSRGB();
+  const r = Math.round(color.r * 255), g = Math.round(color.g * 255), b = Math.round(color.b * 255);
+  const gradient = ctx.createRadialGradient(192, 128, 12, 192, 128, 184);
+  gradient.addColorStop(0, `rgba(${r},${g},${b},0.30)`);
+  gradient.addColorStop(0.34, `rgba(${r},${g},${b},0.22)`);
+  gradient.addColorStop(0.7, `rgba(${r},${g},${b},0.085)`);
+  gradient.addColorStop(1, `rgba(${r},${g},${b},0)`);
+  ctx.fillStyle = gradient; ctx.fillRect(0, 0, 384, 256);
+  for (let i = 0; i < 13; i += 1) {
+    const x = 78 + rand(i * 13.7 + r + variant * 19) * 228;
+    const y = 42 + rand(i * 17.1 + g + variant * 23) * 172;
+    const radius = 28 + rand(i * 23.3 + b + variant * 29) * 55;
+    const lobe = ctx.createRadialGradient(x, y, 2, x, y, radius);
+    lobe.addColorStop(0, `rgba(${r},${g},${b},0.16)`);
+    lobe.addColorStop(0.55, `rgba(${r},${g},${b},0.07)`);
+    lobe.addColorStop(1, `rgba(${r},${g},${b},0)`);
+    ctx.fillStyle = lobe; ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
   }
-  const texture=new THREE.CanvasTexture(canvas);
-  texture.colorSpace=THREE.SRGBColorSpace;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
 }
 
@@ -515,66 +516,37 @@ function createMemoryNebulae(planets) {
   const groups = new Map();
   planets.forEach((planet) => {
     const p = planet.position;
-    const key = planet.groupKey || `region:${Math.round(p.x / 58)}:${Math.round(p.y / 46)}:${Math.round(p.z / 58)}`;
+    const key = planet.groupKey || `region:${Math.round(p.x / 42)}:${Math.round(p.y / 34)}:${Math.round(p.z / 42)}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(planet);
   });
-  const regions = [];
+  const result = [];
+  let index = 0;
   groups.forEach((members) => {
     const center = new THREE.Vector3();
     members.forEach((p) => center.add(new THREE.Vector3(p.position.x, p.position.y, p.position.z)));
     center.multiplyScalar(1 / members.length);
-    const color = members.reduce((sum, p) => sum.add(new THREE.Color(p.mood.color)), new THREE.Color(0,0,0)).multiplyScalar(1 / members.length);
-    regions.push({ members, center, color });
-  });
-  const result = [];
-  const addCloud = (position, color, scale, opacity, phase) => {
-    const texture = createNebulaTexture(`#${color.getHexString()}`);
-    const material = new THREE.SpriteMaterial({ map: texture, color: 0xffffff, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false });
-    const sprite = new THREE.Sprite(material);
-    sprite.position.copy(position);
-    sprite.scale.set(scale * 1.55, scale * .88, 1);
-    sprite.renderOrder = -2;
-    result.push({ sprite, texture, material, phase });
-  };
-  regions.forEach((region, index) => {
-    // Each memory group contributes a broad cloud field, not a halo attached to one planet.
-    if (region.members.length >= 2) {
-      addCloud(region.center, region.color, 58 + Math.sqrt(region.members.length) * 19, .23, rand(index + 17) * Math.PI * 2);
-      const offset = new THREE.Vector3((rand(index+31)-.5)*34, (rand(index+37)-.5)*19, (rand(index+41)-.5)*32);
-      addCloud(region.center.clone().add(offset), region.color.clone().lerp(new THREE.Color('#8d9fe8'), .24), 43 + region.members.length * 3, .13, rand(index+53)*6.28);
+    const color = members.reduce((sum, p) => sum.add(new THREE.Color(p.mood.color)), new THREE.Color(0, 0, 0)).multiplyScalar(1 / members.length);
+    const baseScale = members.length > 1 ? 48 + Math.sqrt(members.length) * 13 : 38;
+    // Two offset, broad translucent layers read as a continuous mist bank rather than a glowing blob.
+    for (let layer = 0; layer < 2; layer += 1) {
+      const texture = createNebulaTexture(`#${color.getHexString()}`, index + layer);
+      const material = new THREE.SpriteMaterial({
+        map: texture, color: 0xffffff, transparent: true,
+        opacity: layer === 0 ? 0.76 : 0.46,
+        blending: THREE.NormalBlending, depthWrite: false, depthTest: false,
+      });
+      const sprite = new THREE.Sprite(material);
+      sprite.position.copy(center);
+      sprite.position.x += (layer ? 1 : -1) * baseScale * 0.12;
+      sprite.position.y += (layer ? -1 : 1) * baseScale * 0.055;
+      const stretch = layer ? 1.55 : 1.9;
+      sprite.scale.set(baseScale * stretch, baseScale * (layer ? 0.72 : 0.88), 1);
+      sprite.renderOrder = -2;
+      result.push({ sprite, texture, material, phase: rand(index + layer * 11 + 17) * Math.PI * 2, baseOpacity: layer === 0 ? 0.76 : 0.46 });
     }
+    index += 1;
   });
-  // A low-density, universe-scale nebula backdrop: it spans the memory field and is not attached to individual planets.
-  if (regions.length) {
-    const universeCenter = new THREE.Vector3();
-    regions.forEach((region) => universeCenter.add(region.center));
-    universeCenter.multiplyScalar(1 / regions.length);
-    const overallColor = regions.reduce((sum, region) => sum.add(region.color), new THREE.Color(0,0,0)).multiplyScalar(1 / regions.length);
-    const bounds = new THREE.Box3();
-    regions.forEach((region) => bounds.expandByPoint(region.center));
-    const span = Math.max(bounds.getSize(new THREE.Vector3()).length(), 90);
-    const offsets = [
-      new THREE.Vector3(-.22, .10, .18),
-      new THREE.Vector3(.24, -.08, -.16),
-      new THREE.Vector3(.02, .20, .25),
-    ];
-    offsets.forEach((offset, index) => {
-      const tint = overallColor.clone().lerp(new THREE.Color(index === 1 ? '#718bd0' : '#8d6fc0'), .28);
-      addCloud(universeCenter.clone().add(offset.multiplyScalar(span)), tint, clamp(span * .72, 100, 245), .075, index * 2.17);
-    });
-  }
-  // Bridge nearby memory regions with diffuse clouds so the nebula reads as a shared 3D environment.
-  for (let i = 0; i < regions.length; i += 1) {
-    for (let j = i + 1; j < regions.length; j += 1) {
-      const a = regions[i], b = regions[j];
-      const distance = a.center.distanceTo(b.center);
-      if (distance > 155) continue;
-      const midpoint = a.center.clone().lerp(b.center, .5);
-      const color = a.color.clone().lerp(b.color, .5);
-      addCloud(midpoint, color, clamp(distance * .62, 48, 105), .10, rand(i*71+j*13)*6.28);
-    }
-  }
   return result;
 }
 
@@ -672,7 +644,6 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
     if (!selectedPlanet) {
       st.selectedKey = null;
       if (locatingSelfRef.current) {
-        locatingSelfRef.current = false;
         return;
       }
       st.desiredTarget.copy(universeFraming.center);
@@ -777,6 +748,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
 
     const selfStar = createSelfStar(qualityConfig.segments);
     selfStar.group.position.set(selfPosition.x, selfPosition.y, selfPosition.z);
+    const selfBasePosition = new THREE.Vector3(selfPosition.x, selfPosition.y, selfPosition.z);
     scene.add(selfStar.group);
     const selfLight = new THREE.PointLight(0x6b8cff, 24, 34, 1.7);
     selfLight.position.copy(selfStar.group.position); scene.add(selfLight);
@@ -804,7 +776,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
       if (p.archetype.clouds) {
         cloudMesh = new THREE.Mesh(
           new THREE.SphereGeometry(p.size * 1.02, Math.max(20, qualityConfig.segments - 8), Math.max(12, Math.floor(qualityConfig.segments * 0.55))),
-          new THREE.MeshStandardMaterial({ color: new THREE.Color(p.archetype.rim), transparent: true, opacity: 0.19, depthWrite: false, blending: THREE.AdditiveBlending }),
+          new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.52, depthWrite: false }),
         );
         mesh.add(cloudMesh);
       }
@@ -815,7 +787,9 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
       }
 
       if (p.archetype.ring) {
-        const ringGeo = new THREE.RingGeometry(p.size * 1.18, p.size * 1.92, 160);
+        const ringInner = p.size * (1.16 + rand(p.seed + 201) * 0.12);
+        const ringOuter = p.size * (1.68 + rand(p.seed + 203) * 0.34);
+        const ringGeo = new THREE.RingGeometry(ringInner, ringOuter, 144);
         const ringMat = new THREE.ShaderMaterial({
           transparent: true, depthWrite: false, side: THREE.DoubleSide,
           uniforms: { uColor: { value: new THREE.Color(p.archetype.rim) } },
@@ -824,17 +798,15 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
             uniform vec3 uColor; varying vec2 vUv;
             void main(){
               float radius=length(vUv-vec2(.5))*2.0;
-              float bands=.52+.24*sin(radius*148.0)+.16*sin(radius*61.0)+.08*sin(radius*231.0);
-              float edge=smoothstep(0.0,.12,radius)*(1.0-smoothstep(.88,1.0,radius));
-              float division=1.0-smoothstep(.015,.035,abs(radius-.57));
-              float opacity=(bands*.34+division*.12)*edge;
-              gl_FragColor=vec4(uColor,opacity);
+              float bands=.58+.20*sin(radius*128.0)+.12*sin(radius*51.0)+.06*sin(radius*231.0);
+              float edge=smoothstep(0.0,.10,radius)*(1.0-smoothstep(.90,1.0,radius));
+              gl_FragColor=vec4(uColor,bands*edge*.34);
             }
           `,
         });
         const ring = new THREE.Mesh(ringGeo, ringMat);
-        ring.rotation.set(Math.PI / 2.0 - .34, .12, (rand(p.seed + 211) - .5) * .28);
-        ring.scale.set(1.0, .82, 1.0);
+        ring.rotation.set(Math.PI / 2.0 - .34 + (rand(p.seed + 207) - .5) * .34, .12 + (rand(p.seed + 209) - .5) * .24, (rand(p.seed + 211) - .5) * .38);
+        ring.scale.set(1.0, .76 + rand(p.seed + 213) * .22, 1.0);
         mesh.add(ring);
       }
 
@@ -875,6 +847,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
     };
 
     const onDown = (e) => {
+      locatingSelfRef.current = false;
       dragging = true;
       moved = false;
       lx = e.clientX;
@@ -908,11 +881,12 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
       dragging = false;
       if (moved) return;
       const hit = pickPlanet(e.clientX, e.clientY);
-      if (hit?.userData?.key) setSelected(hit.userData.key);
+      if (hit?.userData?.key) { locatingSelfRef.current = false; setSelected(hit.userData.key); }
     };
 
     // 滚轮缩放以“鼠标指向的星球或光标所在星盘位置”为锚点，不再强拉回中心
     const onWheel = (e) => {
+      locatingSelfRef.current = false;
       e.preventDefault();
       const st = cameraStateRef.current;
       const hit = pickPlanet(e.clientX, e.clientY);
@@ -929,7 +903,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
           st.desiredTarget.lerp(st.cursorAnchor, 0.55);
         }
       }
-      st.targetRadius = clamp(st.targetRadius * (e.deltaY > 0 ? 1.14 : 0.86), 3.4, 760);
+      st.targetRadius = clamp(st.targetRadius * (e.deltaY > 0 ? 1.14 : 0.86), 3.4, 430);
       setZoomPct(Math.round((universeFraming.radius / st.targetRadius) * 100));
     };
 
@@ -997,10 +971,17 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
         attribute.needsUpdate=true;
         ribbon.geometry.computeVertexNormals();
       });
-      memoryNebulae.forEach(({sprite,phase},i)=>{
-        const pulse=.94+Math.sin(elapsed*.16+phase)*.06;
-        sprite.material.opacity = (planets.length ? 0.48 : 0) * pulse;
+      memoryNebulae.forEach(({ sprite, phase, baseOpacity }) => {
+        const pulse = 0.94 + Math.sin(elapsed * 0.11 + phase) * 0.06;
+        sprite.material.opacity = (planets.length ? baseOpacity : 0) * pulse;
       });
+      const driftRange = clamp(universeFraming.radius * 0.055, 1.8, 18);
+      selfStar.group.position.set(
+        selfBasePosition.x + Math.sin(elapsed * 0.071) * driftRange + Math.sin(elapsed * 0.031 + 1.7) * driftRange * 0.32,
+        selfBasePosition.y + Math.sin(elapsed * 0.053 + 0.8) * driftRange * 0.48 + Math.cos(elapsed * 0.027) * driftRange * 0.2,
+        selfBasePosition.z + Math.cos(elapsed * 0.061 + 2.1) * driftRange + Math.sin(elapsed * 0.037) * driftRange * 0.28,
+      );
+      selfLight.position.copy(selfStar.group.position);
       selfStar.crystals.forEach((crystal, i) => {
         const phase = crystal.userData.floatPhase;
         crystal.position.y = crystal.userData.baseY + Math.sin(elapsed * 0.72 + phase) * 0.48;
@@ -1009,7 +990,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
       });
 
       const st = cameraStateRef.current;
-      let trackPos = null;
+      let trackPos = locatingSelfRef.current ? selfStar.group.position : null;
 
       nodes.forEach(({ data, group, mesh, cloudMesh }) => {
         group.rotation.y += dt * data.spinSpeed;
@@ -1143,7 +1124,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
         </button>
 
         <div className="u-zoom">
-          <button aria-label="缩小" onClick={() => { const st = cameraStateRef.current; st.targetRadius = clamp(st.targetRadius * 1.25, 3.4, 760); setZoomPct(Math.round((universeFraming.radius / st.targetRadius) * 100)); }}><ZoomOut size={16} /></button>
+          <button aria-label="缩小" onClick={() => { const st = cameraStateRef.current; st.targetRadius = clamp(st.targetRadius * 1.25, 3.4, 430); setZoomPct(Math.round((universeFraming.radius / st.targetRadius) * 100)); }}><ZoomOut size={16} /></button>
           <span>{zoomPct}%</span>
           <button aria-label="放大" onClick={() => { const st = cameraStateRef.current; st.targetRadius = clamp(st.targetRadius * 0.78, 3.4, 430); setZoomPct(Math.round((universeFraming.radius / st.targetRadius) * 100)); }}><ZoomIn size={16} /></button>
         </div>

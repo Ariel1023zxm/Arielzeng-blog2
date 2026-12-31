@@ -378,29 +378,31 @@ function createSelfStar(segments = 56) {
   const halo = new THREE.Mesh(new THREE.SphereGeometry(7.1, 48, 32), new THREE.MeshBasicMaterial({ color: '#355dff', transparent: true, opacity: .075, side: THREE.BackSide, depthWrite: false }));
   group.add(halo);
   const ribbons = [];
-  const ribbonColors = ['#75eaff', '#9a7cff', '#c0f5ff', '#e6a6ff', '#4db8ff', '#b6fff0'];
+  const ribbonColors = ['#75eaff', '#a58cff', '#c0f5ff'];
   ribbonColors.forEach((color, i) => {
     const points = [];
-    const phase = i * 1.07 + .35;
-    const tilt = (i - 2.5) * .29;
-    for (let j = 0; j <= 100; j += 1) {
-      const t = j / 100 * Math.PI * 2;
-      const radius = 6.5 + Math.sin(t * (1.4 + i * .08) + phase) * (.65 + (i % 3) * .25);
-      const x = Math.cos(t + phase) * radius * (1.05 + (i % 2) * .12);
-      const y = Math.sin(t * (1.1 + i * .04) + phase) * (4.8 + (i % 3) * .7);
-      const z = Math.sin(t + phase * .7) * (3.5 + (i % 2) * 1.4);
+    const phase = [0.35, 2.15, 4.25][i];
+    for (let j = 0; j <= 72; j += 1) {
+      const t = j / 72;
+      const x = -7.2 + t * 14.4;
+      const y = Math.sin(t * Math.PI * (1.15 + i * 0.12) + phase) * (2.0 + i * 0.55) + (i - 1) * 1.2;
+      const z = Math.cos(t * Math.PI * 1.35 + phase) * (2.5 + i * 0.45);
       points.push(new THREE.Vector3(x, y, z));
     }
     const curve = new THREE.CatmullRomCurve3(points);
-    const line = new THREE.Mesh(new THREE.TubeGeometry(curve, 120, i % 2 ? .055 : .085, 5, false), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .72, blending: THREE.AdditiveBlending, depthWrite: false }));
-    line.rotation.set(tilt, phase * .24, phase * .13);
-    group.add(line); ribbons.push(line);
+    const line = new THREE.Mesh(
+      new THREE.TubeGeometry(curve, 100, i === 1 ? 0.045 : 0.07, 5, false),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.46, blending: THREE.AdditiveBlending, depthWrite: false }),
+    );
+    line.rotation.set((i - 1) * 0.34, phase * 0.12, (i - 1) * 0.22);
+    group.add(line);
+    ribbons.push(line);
   });
   const crystals = [];
-  ['#8cecff', '#b99aff', '#f1b9e8', '#8dfff0', '#d8eaff'].forEach((color, i) => {
-    const mesh = new THREE.Mesh(new THREE.OctahedronGeometry(.32 + (i % 3) * .1, 0), new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: .65, metalness: .2, roughness: .3 }));
+  ['#8cecff', '#b99aff', '#f1b9e8'].forEach((color, i) => {
+    const mesh = new THREE.Mesh(new THREE.OctahedronGeometry(.2 + (i % 2) * .06, 0), new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: .65, metalness: .2, roughness: .3 }));
     const a = i * 2.37 + .4;
-    mesh.position.set(Math.cos(a) * (7.2 + (i % 2)), Math.sin(a * 1.3) * 6.3, Math.sin(a) * 5.4);
+    mesh.position.set(Math.cos(a) * (6.8 + (i % 2)), Math.sin(a * 1.3) * 5.8, Math.sin(a) * 4.8);
     mesh.userData.floatPhase = a;
     mesh.userData.baseY = mesh.position.y;
     group.add(mesh); crystals.push(mesh);
@@ -415,7 +417,7 @@ function calculateUniverseFraming(planets, selfPosition) {
   points.forEach((point) => { min.min(point); max.max(point); });
   const center = min.clone().add(max).multiplyScalar(.5);
   const maxDistance = Math.max(...points.map((point) => point.distanceTo(center)), 8);
-  const radius = clamp(maxDistance / Math.sin(THREE.MathUtils.degToRad(24)) * 1.18, 105, 760);
+  const radius = clamp(maxDistance / Math.sin(THREE.MathUtils.degToRad(29)) * 1.16, 125, 430);
   return { center, radius };
 }
 
@@ -461,8 +463,8 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
   const cameraStateRef = useRef({
     theta: 0.65,
     phi: 0.92,
-    radius: 180,
-    targetRadius: 180,
+    radius: 260,
+    targetRadius: 260,
     target: new THREE.Vector3(0, 0, 0),
     desiredTarget: new THREE.Vector3(0, 0, 0),
     cursorAnchor: new THREE.Vector3(0, 0, 0),
@@ -583,11 +585,11 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
     starGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     starGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     const starMat = new THREE.PointsMaterial({
-      size: 0.92,
+      size: 0.62,
       map: starSprite,
       vertexColors: true,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.58,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -605,13 +607,14 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
 
     planets.forEach((p) => {
       const group = new THREE.Group();
+      group.position.set(p.position.x, p.position.y, p.position.z);
       group.rotation.x = (rand(p.seed + 101) - 0.5) * 0.22;
       scene.add(group);
 
       const fallback = fallbackTexture(p.archetype, p.seed);
       const mat = p.archetype.emissive
-        ? new THREE.MeshStandardMaterial({ map: fallback, bumpMap: fallback.userData.bumpMap, bumpScale: 0.035, roughness: 0.82, metalness: 0.015, emissive: new THREE.Color(p.archetype.color), emissiveMap: fallback, emissiveIntensity: 0.24 })
-        : new THREE.MeshStandardMaterial({ map: fallback, bumpMap: fallback.userData.bumpMap, bumpScale: 0.045, roughness: 0.82, metalness: 0.01, emissive: new THREE.Color(p.archetype.color), emissiveMap: fallback, emissiveIntensity: 0.34 });
+        ? new THREE.MeshStandardMaterial({ map: fallback, bumpMap: fallback.userData.bumpMap, bumpScale: 0.035, roughness: 0.82, metalness: 0.015, emissive: new THREE.Color(p.archetype.color), emissiveMap: fallback, emissiveIntensity: 0.42 })
+        : new THREE.MeshStandardMaterial({ map: fallback, bumpMap: fallback.userData.bumpMap, bumpScale: 0.045, roughness: 0.82, metalness: 0.01, emissive: new THREE.Color(p.archetype.color), emissiveMap: fallback, emissiveIntensity: 0.48 });
 
       const mesh = new THREE.Mesh(new THREE.SphereGeometry(p.size, qualityConfig.segments, Math.max(16, Math.floor(qualityConfig.segments * 0.75))), mat);
       mesh.rotation.z = p.tilt;
@@ -654,7 +657,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
         });
       }
 
-      nodes.push({ data: p, mesh, cloudMesh, mat });
+      nodes.push({ data: p, group, mesh, cloudMesh, mat });
     });
 
     const raycaster = new THREE.Raycaster();
@@ -731,7 +734,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
           st.desiredTarget.lerp(st.cursorAnchor, 0.55);
         }
       }
-      st.targetRadius = clamp(st.targetRadius * (e.deltaY > 0 ? 1.14 : 0.86), 3.4, 760);
+      st.targetRadius = clamp(st.targetRadius * (e.deltaY > 0 ? 1.14 : 0.86), 3.4, 430);
       setZoomPct(Math.round((universeFraming.radius / st.targetRadius) * 100));
     };
 
@@ -797,16 +800,16 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
       const st = cameraStateRef.current;
       let trackPos = null;
 
-      nodes.forEach(({ data, mesh, cloudMesh, mat }) => {
-        mesh.position.set(data.position.x, data.position.y, data.position.z);
-        mesh.rotation.y += dt * data.spinSpeed;
+      nodes.forEach(({ data, group, mesh, cloudMesh }) => {
+        group.rotation.y += dt * data.spinSpeed;
+        mesh.rotation.y += dt * data.spinSpeed * 0.12;
         if (cloudMesh) cloudMesh.rotation.y += dt * (data.spinSpeed * 1.35);
 
         const dimmed = st.moodFilter !== 'all' && data.mood.key !== st.moodFilter;
         mesh.visible = !dimmed;
 
         if (st.selectedKey === data.key || (!st.selectedKey && st.hoveredKey === data.key && st.targetRadius < 34)) {
-          trackPos = mesh.position;
+          trackPos = group.position;
         }
       });
 
@@ -926,9 +929,9 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
         </button>
 
         <div className="u-zoom">
-          <button aria-label="缩小" onClick={() => { const st = cameraStateRef.current; st.targetRadius = clamp(st.targetRadius * 1.25, 3.4, 760); setZoomPct(Math.round((universeFraming.radius / st.targetRadius) * 100)); }}><ZoomOut size={16} /></button>
+          <button aria-label="缩小" onClick={() => { const st = cameraStateRef.current; st.targetRadius = clamp(st.targetRadius * 1.25, 3.4, 430); setZoomPct(Math.round((universeFraming.radius / st.targetRadius) * 100)); }}><ZoomOut size={16} /></button>
           <span>{zoomPct}%</span>
-          <button aria-label="放大" onClick={() => { const st = cameraStateRef.current; st.targetRadius = clamp(st.targetRadius * 0.78, 3.4, 760); setZoomPct(Math.round((universeFraming.radius / st.targetRadius) * 100)); }}><ZoomIn size={16} /></button>
+          <button aria-label="放大" onClick={() => { const st = cameraStateRef.current; st.targetRadius = clamp(st.targetRadius * 0.78, 3.4, 430); setZoomPct(Math.round((universeFraming.radius / st.targetRadius) * 100)); }}><ZoomIn size={16} /></button>
         </div>
 
         {selectedPlanet && (

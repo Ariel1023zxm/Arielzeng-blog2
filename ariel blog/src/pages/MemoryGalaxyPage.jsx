@@ -437,11 +437,11 @@ function createSelfStar(segments = 56, growth = { color: '#65b9d4', strength: 0.
   const coreMaterial = new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
-      uBlue: { value: new THREE.Color('#101c55') },
-      uDeep: { value: new THREE.Color('#070d28') },
-      uViolet: { value: new THREE.Color('#40347f') },
-      uCyan: { value: new THREE.Color('#48cbd5') },
-      uPink: { value: new THREE.Color('#9865a8') },
+      uBlue: { value: new THREE.Color(growth.palette?.[0] || '#244b86') },
+      uDeep: { value: new THREE.Color(growth.palette?.[1] || '#070d28') },
+      uViolet: { value: new THREE.Color(growth.palette?.[2] || '#594080') },
+      uCyan: { value: new THREE.Color(growth.palette?.[3] || '#48cbd5') },
+      uPink: { value: new THREE.Color(growth.palette?.[4] || '#9865a8') },
     },
     vertexShader: `
       varying vec3 vPosition;
@@ -706,14 +706,30 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
 
   const positions = useMemo(() => generateMemoryPositions(entries), [entries]);
   const planets = useMemo(() => seedPlanets(entries, positions), [entries, positions]);
-  // Current automatic stage is a universe-scale proxy (public entry count), not a judgement of the person.
+  // Growth stages describe accumulated universe scale only; they never lock the planet to a stage palette.
+  // A deterministic palette is derived from the actual published text, so new content can gradually reshape it.
   const selfGrowth = useMemo(() => {
     const count = entries.length;
-    if (count >= 80) return { level: 4, name: '丰盈星域', color: '#a78bfa', strength: 0.78, description: '多种记忆主题逐渐交织，意识大气层呈现更丰富的色彩。' };
-    if (count >= 30) return { level: 3, name: '色彩萌生', color: '#72c8d8', strength: 0.66, description: '记忆之间开始形成稳定联系，青蓝与紫色光泽逐步显现。' };
-    if (count >= 10) return { level: 2, name: '微光沉积', color: '#638ed0', strength: 0.55, description: '持续记录为星体积累细微的大气辉光。' };
-    return { level: 1, name: '初始意识层', color: '#5685b8', strength: 0.44, description: '自我星球保持克制的蓝色薄大气，等待更多真实记录沉积。' };
-  }, [entries.length]);
+    const corpus = entries.map((entry) => [entry.title, entry.content, entry.body, entry.summary, entry.category, entry.tags, entry.mood].flat().filter(Boolean).join(' ')).join('|');
+    const seed = hash(corpus || 'self-consciousness');
+    const hue = (seed % 360) / 360;
+    const colorAt = (offset, saturation, lightness) => `#${new THREE.Color().setHSL((hue + offset) % 1, saturation, lightness).getHexString()}`;
+    const palette = [
+      colorAt(0.00, 0.62, 0.34),
+      colorAt(0.94, 0.48, 0.105),
+      colorAt(0.16, 0.55, 0.39),
+      colorAt(0.48, 0.68, 0.56),
+      colorAt(0.78, 0.48, 0.54),
+    ];
+    let level = 1, name = '初始意识层', description = '自我星球以克制的大气辉光开始记录；颜色会随真实内容逐渐形成自己的组合。';
+    if (count >= 1500) { level = 6; name = '持续演化'; description = '宇宙仍在继续生长，没有预设的最终形态；新的记忆持续参与星体的色彩与结构演化。'; }
+    else if (count >= 700) { level = 5; name = '星域共鸣'; description = '多种记忆主题持续交织，星体可以形成更复杂的大气、极光与光环结构。'; }
+    else if (count >= 300) { level = 4; name = '意识丰盈'; description = '记忆积累与主题联系逐渐丰富，星体的色彩层次与大气结构进一步展开。'; }
+    else if (count >= 100) { level = 3; name = '色彩萌生'; description = '不同内容开始共同影响星体色彩，形成不止一种主色的组合。'; }
+    else if (count >= 30) { level = 2; name = '微光沉积'; description = '持续记录为星体积累细微的大气辉光与表面变化。'; }
+    const strength = [0, 0.40, 0.48, 0.56, 0.64, 0.72, 0.78][level];
+    return { level, totalLevels: 6, name, color: palette[3], palette, strength, description };
+  }, [entries]);
   const selfPosition = useMemo(() => createInitialSelfStarPosition(), []);
   const universeFraming = useMemo(() => calculateUniverseFraming(planets, selfPosition), [planets, selfPosition]);
   const selectedSelf = selected === '__self_star__';
@@ -1232,11 +1248,11 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
                 <div className="u-growth" style={{ border: '1px solid rgba(125,170,220,.22)', borderRadius: 12, padding: '12px 14px', margin: '14px 0', background: 'rgba(70,105,160,.08)' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center' }}>
                     <strong style={{ color: selfGrowth.color }}>意识生长 · {selfGrowth.name}</strong>
-                    <span style={{ color: '#8795ad', fontSize: 12 }}>阶段 {selfGrowth.level} / 4</span>
+                    <span style={{ color: '#8795ad', fontSize: 12 }}>阶段 {selfGrowth.level} / {selfGrowth.totalLevels}</span>
                   </div>
-                  <div style={{ height: 3, background: 'rgba(150,170,205,.13)', borderRadius: 4, margin: '9px 0' }}><div style={{ height: '100%', width: `${selfGrowth.level * 25}%`, background: selfGrowth.color, borderRadius: 4 }} /></div>
+                  <div style={{ height: 3, background: 'rgba(150,170,205,.13)', borderRadius: 4, margin: '9px 0' }}><div style={{ height: '100%', width: `${(selfGrowth.level / selfGrowth.totalLevels) * 100}%`, background: selfGrowth.color, borderRadius: 4 }} /></div>
                   <div style={{ color: '#aab5c9', fontSize: 13, lineHeight: 1.7 }}>{selfGrowth.description}</div>
-                  <div style={{ color: '#75839b', fontSize: 11, marginTop: 6 }}>当前阶段暂以公开文章数量作为宇宙生长指标；未来可接入主题丰富度、情绪跨度与自我描述。</div>
+                  <div style={{ color: '#75839b', fontSize: 11, marginTop: 6 }}>阶段仅表示记录规模，不限定星球配色；主体色彩与大气色系会随真实文章内容变化。当前内容分析为本地程序化映射，未来可进一步接入主题、情绪与自我描述。</div>
                 </div>
                 <div className="u-excerpt">这里代表的是你在整个记忆宇宙中的“自我”。它不是宇宙中心，也不支配其他星球的运行，而是一个持续存在、可以被定位的意识坐标。
 

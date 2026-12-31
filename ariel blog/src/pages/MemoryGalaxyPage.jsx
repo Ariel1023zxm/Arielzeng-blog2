@@ -1,4 +1,3 @@
-
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -146,6 +145,51 @@ function seedPlanets(entries, positions) {
   });
 }
 
+/**
+ * 根据真实星体坐标计算整个宇宙的观察中心与镜头距离。
+ * 自我星体只是其中一个独立星体，不会成为宇宙中心。
+ */
+function calculateUniverseFraming(planets, selfPosition, aspect = 1.6) {
+  const points = [
+    new THREE.Vector3(selfPosition.x, selfPosition.y, selfPosition.z),
+    ...planets.map((planet) => new THREE.Vector3(
+      planet.position.x,
+      planet.position.y,
+      planet.position.z,
+    )),
+  ];
+
+  const min = new THREE.Vector3(Infinity, Infinity, Infinity);
+  const max = new THREE.Vector3(-Infinity, -Infinity, -Infinity);
+
+  points.forEach((point) => {
+    min.min(point);
+    max.max(point);
+  });
+
+  const center = min.clone().add(max).multiplyScalar(0.5);
+  let maxDistance = 0;
+
+  points.forEach((point) => {
+    maxDistance = Math.max(maxDistance, point.distanceTo(center));
+  });
+
+  // 横屏和竖屏都尽量让所有星体进入视野。
+  const verticalFov = THREE.MathUtils.degToRad(48);
+  const horizontalFov = 2 * Math.atan(
+    Math.tan(verticalFov / 2) * Math.max(aspect, 0.45),
+  );
+  const limitingFov = Math.min(verticalFov, horizontalFov);
+
+  const radius = clamp(
+    (maxDistance + 9) / Math.sin(limitingFov / 2) * 1.12,
+    105,
+    760,
+  );
+
+  return { center, radius };
+}
+
 function makeStarSpriteTexture() {
   const canvas = document.createElement('canvas');
   canvas.width = 64;
@@ -212,6 +256,56 @@ function makePlanetTexture(arch, seed) {
   return texture;
 }
 
+function makeSelfStarTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+
+  const base = ctx.createLinearGradient(0, 0, 1024, 512);
+  base.addColorStop(0, '#101d56');
+  base.addColorStop(0.35, '#263b91');
+  base.addColorStop(0.7, '#26336f');
+  base.addColorStop(1, '#101a45');
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, 1024, 512);
+
+  // 不规则的蓝紫色表面光带。
+  for (let i = 0; i < 38; i += 1) {
+    const y = rand(i * 13.7 + 2) * 512;
+    const x = rand(i * 19.3 + 7) * 1024;
+    const length = 90 + rand(i * 7.9 + 3) * 360;
+    const height = 12 + rand(i * 3.7 + 8) * 54;
+    const gradient = ctx.createLinearGradient(x, y, x + length, y + height);
+    gradient.addColorStop(0, 'rgba(70,112,255,0)');
+    gradient.addColorStop(0.5, `rgba(93,145,255,${0.08 + rand(i + 91) * 0.2})`);
+    gradient.addColorStop(1, 'rgba(126,111,255,0)');
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.ellipse(x, y, length, height, rand(i + 23) * 1.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 青色和淡紫色的细微星体纹理。
+  for (let i = 0; i < 160; i += 1) {
+    const x = rand(i * 4.17 + 17) * 1024;
+    const y = rand(i * 5.31 + 29) * 512;
+    const r = 1 + rand(i * 2.11 + 31) * 3.5;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = i % 3 === 0
+      ? 'rgba(155,220,255,.24)'
+      : 'rgba(190,175,255,.18)';
+    ctx.fill();
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.anisotropy = 4;
+  return texture;
+}
+
 function createRimGlowMaterial(hexColor) {
   return new THREE.ShaderMaterial({
     transparent: true,
@@ -242,36 +336,44 @@ function createRimGlowMaterial(hexColor) {
   });
 }
 
+/**
+ * 自我星体：
+ * 蓝紫色实体核心、非规则极光光冠、漂浮晶体与柔和外晕。
+ * 它是独立的象征性星体，不作为宇宙引力中心。
+ */
 function createSelfStar() {
   const group = new THREE.Group();
   const radius = 2.8;
+  const texture = makeSelfStarTexture();
 
   const coreMaterial = new THREE.MeshStandardMaterial({
-    color: '#263b80',
+    map: texture,
+    color: '#b9caff',
     emissive: '#263b80',
-    emissiveIntensity: 0.55,
-    roughness: 0.72,
-    metalness: 0.08,
+    emissiveMap: texture,
+    emissiveIntensity: 0.38,
+    roughness: 0.68,
+    metalness: 0.12,
   });
 
   const core = new THREE.Mesh(
-    new THREE.SphereGeometry(radius, 64, 48),
+    new THREE.SphereGeometry(radius, 72, 56),
     coreMaterial,
   );
   group.add(core);
 
   const rim = new THREE.Mesh(
-    new THREE.SphereGeometry(radius * 1.035, 48, 36),
-    createRimGlowMaterial('#8c9cff'),
+    new THREE.SphereGeometry(radius * 1.035, 56, 40),
+    createRimGlowMaterial('#91aaff'),
   );
   group.add(rim);
 
   const innerGlow = new THREE.Mesh(
-    new THREE.SphereGeometry(radius * 1.16, 40, 32),
+    new THREE.SphereGeometry(radius * 1.17, 48, 36),
     new THREE.MeshBasicMaterial({
-      color: '#5369e8',
+      color: '#536fe8',
       transparent: true,
-      opacity: 0.075,
+      opacity: 0.085,
       side: THREE.BackSide,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
@@ -279,45 +381,139 @@ function createSelfStar() {
   );
   group.add(innerGlow);
 
-  // 开放式极光光流：作为第一版识别轮廓，不设固定轨道。
-  const auroraColors = ['#83a8ff', '#6ed8ee', '#c2b2ff', '#e5c6ef'];
+  // 多条不同高度、不同弧度的极光流，不组成封闭的固定轨道。
+  const auroraColors = [
+    '#83a8ff',
+    '#6ed8ee',
+    '#b6a5ff',
+    '#d4c4ff',
+    '#7bd5f0',
+    '#e4bfe9',
+  ];
+
   const ribbons = [];
 
-  for (let i = 0; i < 4; i += 1) {
-    const points = [];
-    const phase = i * Math.PI * 0.5;
+  const ribbonSettings = [
+    { phase: 0.1, height: 1.05, spread: 1.15, length: 1.8 },
+    { phase: 1.2, height: -0.35, spread: 0.85, length: 1.55 },
+    { phase: 2.25, height: 0.65, spread: 1.35, length: 1.7 },
+    { phase: 3.15, height: -0.85, spread: 1.05, length: 1.5 },
+    { phase: 4.35, height: 0.25, spread: 1.2, length: 1.85 },
+    { phase: 5.25, height: -0.1, spread: 0.9, length: 1.65 },
+  ];
 
-    for (let j = 0; j <= 32; j += 1) {
-      const t = j / 32;
-      const angle = phase + t * 1.45 - 0.55;
-      const spread = 0.55 + Math.sin(t * Math.PI) * 0.95;
+  ribbonSettings.forEach((setting, index) => {
+    const points = [];
+
+    for (let j = 0; j <= 48; j += 1) {
+      const t = j / 48;
+      const angle =
+        setting.phase +
+        (t - 0.5) * setting.length +
+        Math.sin(t * Math.PI * 2 + index) * 0.12;
+
+      const spread =
+        setting.spread +
+        Math.sin(t * Math.PI) * (0.55 + rand(index + 2) * 0.3);
+
+      const radial =
+        radius * (1.13 + spread * 0.22 + Math.sin(t * Math.PI * 2) * 0.08);
+
+      const y =
+        setting.height +
+        (t - 0.5) * radius * (1.7 + rand(index + 4) * 0.65) +
+        Math.sin(t * Math.PI * 2 + setting.phase) * 0.42;
+
       points.push(new THREE.Vector3(
-        Math.cos(angle) * radius * (1.12 + spread * 0.24),
-        (t - 0.35) * radius * 2.5,
-        Math.sin(angle) * radius * (1.12 + spread * 0.24),
+        Math.cos(angle) * radial,
+        y,
+        Math.sin(angle) * radial,
       ));
     }
 
     const curve = new THREE.CatmullRomCurve3(points);
-    const geometry = new THREE.TubeGeometry(curve, 48, 0.045, 6, false);
+    const geometry = new THREE.TubeGeometry(
+      curve,
+      64,
+      index % 2 === 0 ? 0.052 : 0.034,
+      7,
+      false,
+    );
+
     const material = new THREE.MeshBasicMaterial({
-      color: auroraColors[i],
+      color: auroraColors[index],
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.62 + rand(index + 11) * 0.12,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
+
     const ribbon = new THREE.Mesh(geometry, material);
     group.add(ribbon);
     ribbons.push(ribbon);
+  });
+
+  // 漂浮晶体：围绕星体松散分布，不形成规则环。
+  const crystals = [];
+  const crystalColors = [
+    '#b8dfff',
+    '#a8b5ff',
+    '#d7c4ff',
+    '#8de8f4',
+    '#e8c9f2',
+  ];
+
+  for (let i = 0; i < 5; i += 1) {
+    const crystalGroup = new THREE.Group();
+
+    const geometry = new THREE.OctahedronGeometry(
+      0.16 + rand(i * 7 + 3) * 0.13,
+      0,
+    );
+
+    const material = new THREE.MeshStandardMaterial({
+      color: crystalColors[i],
+      emissive: crystalColors[i],
+      emissiveIntensity: 0.7,
+      metalness: 0.35,
+      roughness: 0.24,
+      transparent: true,
+      opacity: 0.82,
+    });
+
+    const crystal = new THREE.Mesh(geometry, material);
+    crystalGroup.add(crystal);
+
+    const angle = i * 2.31 + 0.4;
+    const distance = radius * (1.45 + rand(i + 19) * 0.65);
+
+    crystalGroup.position.set(
+      Math.cos(angle) * distance,
+      (rand(i + 29) - 0.5) * radius * 2.7,
+      Math.sin(angle) * distance,
+    );
+
+    crystalGroup.rotation.set(
+      rand(i + 31) * Math.PI,
+      rand(i + 37) * Math.PI,
+      rand(i + 41) * Math.PI,
+    );
+
+    group.add(crystalGroup);
+    crystals.push({
+      group: crystalGroup,
+      phase: i * 1.37,
+      speed: 0.35 + rand(i + 47) * 0.35,
+      baseY: crystalGroup.position.y,
+    });
   }
 
   const halo = new THREE.Mesh(
-    new THREE.SphereGeometry(radius * 1.65, 32, 24),
+    new THREE.SphereGeometry(radius * 1.75, 40, 28),
     new THREE.MeshBasicMaterial({
-      color: '#526bdb',
+      color: '#647fe8',
       transparent: true,
-      opacity: 0.055,
+      opacity: 0.052,
       side: THREE.BackSide,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
@@ -325,7 +521,28 @@ function createSelfStar() {
   );
   group.add(halo);
 
-  return { group, core, ribbons, halo };
+  const outerHalo = new THREE.Mesh(
+    new THREE.SphereGeometry(radius * 2.15, 32, 24),
+    new THREE.MeshBasicMaterial({
+      color: '#668bdc',
+      transparent: true,
+      opacity: 0.018,
+      side: THREE.BackSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }),
+  );
+  group.add(outerHalo);
+
+  return {
+    group,
+    core,
+    ribbons,
+    crystals,
+    halo,
+    outerHalo,
+    texture,
+  };
 }
 
 const CSS = `
@@ -360,6 +577,7 @@ const CSS = `
 .u-object{padding:6px 12px;border:1px solid rgba(140,170,210,.25);border-radius:999px;background:rgba(14,22,38,.5);color:#d0dae6;font-size:12px}
 .u-read{display:inline-flex;width:fit-content;gap:10px;align-items:center;background:#eaf0f7;color:#08101b;padding:12px 22px;border-radius:999px;text-decoration:none;font-size:13px;font-weight:600}
 @media(max-width:860px){.u-panel{width:100%;height:56%;align-self:flex-end;justify-content:flex-start;background:linear-gradient(180deg,rgba(4,8,16,0),rgba(8,14,28,.92) 22%)}}
+@media(max-width:600px){.u-head{padding:18px 16px}.u-sub{max-width:230px;line-height:1.6}.u-switch button{padding:7px 9px;font-size:11px}.u-filters{left:14px;right:14px;bottom:62px}.u-count{left:16px;bottom:20px}.u-quality{right:14px;top:105px}.u-locate{right:14px;bottom:112px}.u-zoom{right:14px;bottom:18px}}
 `;
 
 export default function MemoryGalaxyPage({ onExitToHome }) {
@@ -406,20 +624,42 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
     [entries, positions],
   );
 
+  // 自我星体位置在组件生命周期内保持稳定。
+  const selfPosition = useMemo(
+    () => createInitialSelfStarPosition(),
+    [],
+  );
+
   const selectedPlanet = selected
     ? planets.find((p) => p.key === selected)
     : null;
+
+  const universeFraming = useMemo(
+    () => calculateUniverseFraming(
+      planets,
+      selfPosition,
+      typeof window !== 'undefined'
+        ? window.innerWidth / Math.max(window.innerHeight, 1)
+        : 1.6,
+    ),
+    [planets, selfPosition],
+  );
 
   useEffect(() => {
     cameraStateRef.current.moodFilter = moodFilter;
   }, [moodFilter]);
 
+  // 关闭文章时回到整个宇宙，而不是固定回到坐标原点。
   useEffect(() => {
     const st = cameraStateRef.current;
+
     if (!selectedPlanet) {
       st.selectedKey = null;
-      st.desiredTarget.set(0, 0, 0);
-      st.targetRadius = 105;
+      st.desiredTarget.copy(universeFraming.center);
+      st.targetRadius = universeFraming.radius;
+      setZoomPct(
+        Math.round((universeFraming.radius / 105) * 100),
+      );
       return;
     }
 
@@ -431,7 +671,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
     );
     st.targetRadius = Math.max(selectedPlanet.size * 5, 7);
     setZoomPct(Math.round((105 / st.targetRadius) * 100));
-  }, [selectedPlanet]);
+  }, [selectedPlanet, universeFraming]);
 
   useEffect(() => {
     const el = mountRef.current;
@@ -450,13 +690,16 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
       antialias: qualityConfig.antialias,
       powerPreference: 'high-performance',
     });
+
     renderer.setPixelRatio(
       Math.min(window.devicePixelRatio || 1, qualityConfig.dpr),
     );
+
     renderer.setSize(
       el.clientWidth || window.innerWidth,
       el.clientHeight || window.innerHeight,
     );
+
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
     el.innerHTML = '';
@@ -468,7 +711,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
       (el.clientWidth || window.innerWidth) /
         Math.max(el.clientHeight || window.innerHeight, 1),
       0.1,
-      900,
+      2200,
     );
 
     scene.add(new THREE.AmbientLight(0x52617d, 0.8));
@@ -530,8 +773,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
     const stars = new THREE.Points(starGeometry, starMaterial);
     scene.add(stars);
 
-    // 自我星体：独立于文章星球的实体和坐标。
-    const selfPosition = createInitialSelfStarPosition();
+    // 自我星体使用组件级稳定坐标。
     const selfStar = createSelfStar();
     selfStar.group.position.set(
       selfPosition.x,
@@ -573,6 +815,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
         ),
         material,
       );
+
       mesh.rotation.z = planet.tilt;
       mesh.userData = {
         key: planet.key,
@@ -635,10 +878,12 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
       pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
+
       const hits = raycaster.intersectObjects(
         nodes.map((node) => node.mesh),
         false,
       );
+
       return hits[0]?.object || null;
     };
 
@@ -654,6 +899,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
 
       if (!dragging) {
         const hit = pickPlanet(event.clientX, event.clientY);
+
         if (hit) {
           state.hoveredKey = hit.userData.key;
           setHoverInfo({
@@ -671,6 +917,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
 
       const dx = event.clientX - lastX;
       const dy = event.clientY - lastY;
+
       if (Math.hypot(dx, dy) > 4) moved = true;
 
       state.theta -= dx * 0.0052;
@@ -712,17 +959,31 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
       state.targetRadius = clamp(
         state.targetRadius * (event.deltaY > 0 ? 1.14 : 0.86),
         4,
-        260,
+        760,
       );
+
       setZoomPct(Math.round((105 / state.targetRadius) * 100));
     };
 
     const onResize = () => {
       const width = el.clientWidth || window.innerWidth;
       const height = Math.max(el.clientHeight || window.innerHeight, 1);
+
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
       renderer.setSize(width, height);
+
+      // 屏幕比例变化时重新计算完整宇宙的合适镜头距离。
+      if (!cameraStateRef.current.selectedKey) {
+        const framing = calculateUniverseFraming(
+          planets,
+          selfPosition,
+          width / height,
+        );
+
+        cameraStateRef.current.desiredTarget.copy(framing.center);
+        cameraStateRef.current.targetRadius = framing.radius;
+      }
     };
 
     const dom = renderer.domElement;
@@ -794,6 +1055,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
           data.mood.key !== state.moodFilter;
 
         mesh.visible = !dimmed;
+
         if (mesh.children.length) {
           mesh.children.forEach((child) => {
             child.visible = !dimmed;
@@ -805,15 +1067,29 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
         }
       });
 
-      // 光冠只做缓慢的整体姿态变化，不沿固定轨道旋转。
+      // 自我星体整体缓慢变化，不围绕其他星体运行。
       selfStar.group.rotation.y += dt * 0.045;
       selfStar.group.rotation.z = Math.sin(time * 0.00018) * 0.035;
+
       selfStar.ribbons.forEach((ribbon, index) => {
         ribbon.material.opacity =
-          0.58 + Math.sin(time * 0.0007 + index * 1.7) * 0.12;
+          0.56 + Math.sin(time * 0.0007 + index * 1.7) * 0.14;
       });
+
+      selfStar.crystals.forEach((crystal) => {
+        crystal.group.position.y =
+          crystal.baseY +
+          Math.sin(time * 0.00055 * crystal.speed + crystal.phase) * 0.2;
+
+        crystal.group.rotation.x += dt * 0.12 * crystal.speed;
+        crystal.group.rotation.y += dt * 0.2 * crystal.speed;
+      });
+
       selfStar.halo.material.opacity =
         0.045 + Math.sin(time * 0.00045) * 0.012;
+
+      selfStar.outerHalo.material.opacity =
+        0.016 + Math.sin(time * 0.00032 + 1.2) * 0.006;
 
       state.target.lerp(state.desiredTarget, 0.09);
       state.radius += (state.targetRadius - state.radius) * 0.09;
@@ -829,16 +1105,24 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
         state.target.z +
           state.radius * Math.sin(state.phi) * Math.cos(state.theta),
       );
+
       camera.lookAt(state.target);
 
       renderer.render(scene, camera);
       raf = requestAnimationFrame(animate);
     };
 
+    // 初次创建场景时就使用宏观宇宙镜头。
+    if (!cameraStateRef.current.selectedKey) {
+      cameraStateRef.current.desiredTarget.copy(universeFraming.center);
+      cameraStateRef.current.targetRadius = universeFraming.radius;
+    }
+
     raf = requestAnimationFrame(animate);
 
     return () => {
       cancelAnimationFrame(raf);
+
       dom.removeEventListener('pointerdown', onDown);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
@@ -855,42 +1139,73 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
         texture.dispose();
         rim.geometry.dispose();
         rim.material.dispose();
+
         if (cloud) {
           cloud.geometry.dispose();
           cloud.material.dispose();
         }
       });
 
+      // 释放自我星体的几何体、材质与贴图。
+      const disposedMaterials = new Set();
+      const disposedTextures = new Set();
+
       selfStar.group.traverse((object) => {
         if (object.geometry) object.geometry.dispose();
-        if (object.material) {
-          if (Array.isArray(object.material)) {
-            object.material.forEach((material) => material.dispose());
-          } else {
-            object.material.dispose();
-          }
-        }
+
+        if (!object.material) return;
+
+        const materials = Array.isArray(object.material)
+          ? object.material
+          : [object.material];
+
+        materials.forEach((material) => {
+          if (disposedMaterials.has(material)) return;
+          disposedMaterials.add(material);
+
+          ['map', 'emissiveMap', 'bumpMap', 'alphaMap'].forEach((key) => {
+            const texture = material[key];
+            if (texture && !disposedTextures.has(texture)) {
+              disposedTextures.add(texture);
+              texture.dispose();
+            }
+          });
+
+          material.dispose();
+        });
       });
 
       renderer.dispose();
       renderer.forceContextLoss();
     };
-  }, [planets, qualityMode, autoQuality]);
+  }, [
+    planets,
+    qualityMode,
+    autoQuality,
+    selfPosition,
+    universeFraming,
+  ]);
 
   const goList = () => {
     try {
       sessionStorage.setItem('memory_galaxy_dismissed', '1');
     } catch {}
+
     if (onExitToHome) onExitToHome();
     else navigate('/');
   };
 
   const locateSelfStar = () => {
     const state = cameraStateRef.current;
-    const position = createInitialSelfStarPosition();
+
     state.selectedKey = null;
-    state.desiredTarget.set(position.x, position.y, position.z);
+    state.desiredTarget.set(
+      selfPosition.x,
+      selfPosition.y,
+      selfPosition.z,
+    );
     state.targetRadius = 17;
+
     setSelected(null);
     setZoomPct(Math.round((105 / state.targetRadius) * 100));
   };
@@ -898,6 +1213,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
   return (
     <>
       <style>{CSS}</style>
+
       <main className="universe">
         <div ref={mountRef} className="u-mount" />
 
@@ -925,6 +1241,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
             <button type="button" className="is-active">
               <Orbit size={14} /> 内心宇宙
             </button>
+
             <button type="button" onClick={goList}>
               <ArrowLeft size={14} /> 返回 Blog
             </button>
@@ -970,6 +1287,7 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
 
         <div className="u-quality">
           <span>画质</span>
+
           <select
             value={qualityMode}
             onChange={(event) => setQualityMode(event.target.value)}
@@ -1010,11 +1328,13 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
             aria-label="缩小"
             onClick={() => {
               const state = cameraStateRef.current;
+
               state.targetRadius = clamp(
                 state.targetRadius * 1.25,
                 4,
-                260,
+                760,
               );
+
               setZoomPct(Math.round((105 / state.targetRadius) * 100));
             }}
           >
@@ -1027,11 +1347,13 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
             aria-label="放大"
             onClick={() => {
               const state = cameraStateRef.current;
+
               state.targetRadius = clamp(
                 state.targetRadius * 0.8,
                 4,
-                260,
+                760,
               );
+
               setZoomPct(Math.round((105 / state.targetRadius) * 100));
             }}
           >
@@ -1059,7 +1381,10 @@ export default function MemoryGalaxyPage({ onExitToHome }) {
               </div>
 
               <h2>{selectedPlanet.title || '未命名的记忆'}</h2>
-              <div className="u-date">{dateOf(selectedPlanet)}</div>
+
+              <div className="u-date">
+                {dateOf(selectedPlanet)}
+              </div>
 
               <div className="u-excerpt">
                 {selectedPlanet.excerpt ||
